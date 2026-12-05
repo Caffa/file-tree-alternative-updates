@@ -623,6 +623,21 @@ export default class FileTreeAlternativePlugin extends Plugin {
                     }
                     folder = folder.parent;
                 }
+            } else if (file instanceof TFolder) {
+                if (eventType === 'create') {
+                    folderMtimes.set(file.path, Date.now());
+                }
+                const mtime = folderMtimes.get(file.path);
+                if (mtime !== undefined) {
+                    let folder = file.parent;
+                    while (folder) {
+                        const current = folderMtimes.get(folder.path);
+                        if (current === undefined || mtime > current) {
+                            folderMtimes.set(folder.path, mtime);
+                        }
+                        folder = folder.parent;
+                    }
+                }
             }
         } else if (eventType === 'delete') {
             if (file instanceof TFile && file.parent) {
