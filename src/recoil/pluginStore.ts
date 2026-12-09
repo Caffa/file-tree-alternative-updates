@@ -19,9 +19,11 @@ export interface PluginStoreState {
     recentFolderDepth: Map<string, number>;
     recentFolderMtimes: Map<string, number>;
     recentFolderTrailIndex: Map<string, number>;
+    treeVisible: boolean;
 }
 
 interface PluginStoreActions {
+    setTreeVisible: (visible: boolean) => void;
     setView: (view: string) => void;
     setActiveFolderPath: (path: string) => void;
     setActiveOZFile: (file: OZFile | null) => void;
@@ -66,8 +68,10 @@ export const usePluginStore = create<PluginStore>()((set) => ({
     recentFolderDepth: new Map<string, number>(),
     recentFolderMtimes: new Map<string, number>(),
     recentFolderTrailIndex: new Map<string, number>(),
+    treeVisible: false,
 
     // Actions
+    setTreeVisible: (treeVisible) => set({ treeVisible }),
     setView: (view) => set({ view }),
     setActiveFolderPath: (activeFolderPath) => set({ activeFolderPath }),
     setActiveOZFile: (activeOZFile) => set({ activeOZFile }),

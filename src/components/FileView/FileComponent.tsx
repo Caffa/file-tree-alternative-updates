@@ -55,6 +55,7 @@ export function FileComponent(props: FilesProps) {
     const showSubFolders = usePluginStore((s) => s.showSubFolders);
     const setShowSubFolders = usePluginStore((s) => s.setShowSubFolders);
     const focusedFolder = usePluginStore((s) => s.focusedFolder);
+    const treeVisible = usePluginStore((s) => s.treeVisible);
 
     // Local States
     const [highlight, setHighlight] = useState<boolean>(false);
@@ -208,12 +209,19 @@ export function FileComponent(props: FilesProps) {
     const measureScrollMargin = useCallback(() => {
         const inner = fileListInnerRef.current;
         if (!inner || !scrollElement) return;
-        setScrollMargin(inner.getBoundingClientRect().top - scrollElement.getBoundingClientRect().top + scrollElement.scrollTop);
+        setScrollMargin(
+            Math.round(inner.getBoundingClientRect().top - scrollElement.getBoundingClientRect().top + scrollElement.scrollTop)
+        );
     }, [scrollElement]);
 
     useLayoutEffect(() => {
         measureScrollMargin();
     }, [scrollElement, searchBoxVisible, measureScrollMargin]);
+
+    // Re-sync after the pane becomes visible again (e.g. keyboard close / drawer reopen).
+    useEffect(() => {
+        if (treeVisible) measureScrollMargin();
+    }, [treeVisible, measureScrollMargin]);
 
     // The margin is defined by the header wrapper's height — re-measure when that
     // height changes after mount (font/theme changes, width re-wrap on divider drag),
@@ -221,9 +229,16 @@ export function FileComponent(props: FilesProps) {
     useEffect(() => {
         const header = fileListRef.current?.previousElementSibling;
         if (!header || typeof ResizeObserver === 'undefined') return;
-        const observer = new ResizeObserver(() => measureScrollMargin());
+        const remeasure = Util.debounce(() => {
+            if (Util.isTreeHidden()) return;
+            measureScrollMargin();
+        }, Util.MOBILE_TUNING.scrollMarginRemeasureMs);
+        const observer = new ResizeObserver(remeasure);
         observer.observe(header);
-        return () => observer.disconnect();
+        return () => {
+            observer.disconnect();
+            remeasure.cancel();
+        };
     }, [measureScrollMargin]);
 
     const virtualizer = useVirtualizer({
@@ -246,13 +261,14 @@ export function FileComponent(props: FilesProps) {
     // virtual window don't exist in the DOM, so the old querySelector scroll can miss
     // them — the virtualizer scrolls to unmounted rows by index instead. Reads go
     // through a ref so the registered callback never closes over stale list state.
-    const revealStateRef = useRef({ listIndexByPath, virtualizer });
-    revealStateRef.current = { listIndexByPath, virtualizer };
+    const revealStateRef = useRef({ listIndexByPath, virtualizer, measureScrollMargin });
+    revealStateRef.current = { listIndexByPath, virtualizer, measureScrollMargin };
     useEffect(() => {
         const scrollerId = registerVirtualFileScroller((path) => {
-            const { listIndexByPath: indexByPath, virtualizer: v } = revealStateRef.current;
+            const { listIndexByPath: indexByPath, virtualizer: v, measureScrollMargin: measure } = revealStateRef.current;
             const index = indexByPath.get(path);
             if (index === undefined) return false;
+            measure();
             v.scrollToIndex(index, { align: 'center' });
             return true;
         });
