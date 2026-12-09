@@ -332,10 +332,11 @@ export default function Tree(props: TreeProps) {
                             )}
                         </div>
                     </div>
-                    {/* Subfolders are only mounted while open, so collapsed subtrees cost nothing to render */}
-                    {props.children && open && <div className="oz-folder-contents">{props.children}</div>}
                 </div>
             </div>
+            {/* Subfolders mount only while open (perf) — but as a SIBLING of oz-folder-element so recency
+                backgrounds on the row element never bleed over nested children (restores fork markup) */}
+            {props.children && open && <div className="oz-folder-contents">{props.children}</div>}
         </React.Fragment>
     );
 }
