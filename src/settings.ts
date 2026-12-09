@@ -441,7 +441,7 @@ export class FileTreeAlternativePluginSettingsTab extends PluginSettingTab {
                     },
                     {
                         name: 'Search in File List',
-                        desc: `Turn on this option if you want to enable search function to filter files by name.`,
+                        desc: `Turn on this option to enable search in the file list. Supports query syntax: spaces = AND, " | " or "OR" = OR, "-term" = NOT, "~term" = fuzzy, and "tag:" / "all:" prefixes.`,
                         control: {
                             type: 'toggle' as const,
                             key: 'searchFunction' as const,
