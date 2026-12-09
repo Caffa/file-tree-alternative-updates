@@ -158,6 +158,9 @@ export class FileTreeAlternativePluginSettingsTab extends PluginSettingTab {
         if (key === 'fileListStyle') {
             this.display();
         }
+        if (key === 'mobileTouchFriendly') {
+            this.plugin.refreshBodyClasses();
+        }
     }
 
     /** @deprecated Use getSettingDefinitions() instead (Obsidian 1.13.0+) */
@@ -264,6 +267,14 @@ export class FileTreeAlternativePluginSettingsTab extends PluginSettingTab {
                         control: {
                             type: 'toggle' as const,
                             key: 'openViewOnStart' as const,
+                        },
+                    },
+                    {
+                        name: 'Larger Touch Targets on Mobile',
+                        desc: 'Turn on for taller rows, bigger text and more space between buttons on phones and tablets. Easier to tap, but fewer files fit on the screen.',
+                        control: {
+                            type: 'toggle' as const,
+                            key: 'mobileTouchFriendly' as const,
                         },
                     },
                     {
