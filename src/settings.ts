@@ -177,7 +177,7 @@ export class FileTreeAlternativePluginSettingsTab extends PluginSettingTab {
                     const setting = new Setting(containerEl);
                     setting.setName(itemDef.name);
                     if (itemDef.desc) setting.setDesc(itemDef.desc);
-                    const key = itemDef.control.key;
+                    const key = itemDef.control.key as keyof FileTreeAlternativePluginSettings;
                     if (itemDef.control.type === 'toggle') {
                         setting.addToggle((toggle) => {
                             toggle.setValue(this.plugin.settings[key] as boolean);
