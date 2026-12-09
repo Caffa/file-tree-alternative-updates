@@ -60,6 +60,14 @@ export function FileComponent(props: FilesProps) {
     const setShowSubFolders = usePluginStore((s) => s.setShowSubFolders);
     const focusedFolder = usePluginStore((s) => s.focusedFolder);
 
+    // Multiselect state (path-keyed, survives virtual row recycling; selectionMode in store for pane coherence)
+    const selectionMode = usePluginStore((s) => s.selectionMode);
+    const setSelectionMode = usePluginStore((s) => s.setSelectionMode);
+    const selectedFiles = usePluginStore((s) => s.selectedFiles);
+    const setSelectedFiles = usePluginStore((s) => s.setSelectedFiles);
+    const selectedPaths = useMemo(() => new Set(selectedFiles), [selectedFiles]);
+    const lastSelectedFileRef = useRef<string | null>(null);
+
     // Local States
     const [highlight, setHighlight] = useState<boolean>(false);
     const [searchPhrase, setSearchPhrase] = useState<string>('');
@@ -68,10 +76,26 @@ export function FileComponent(props: FilesProps) {
     // Force Update
     const forceUpdate = useForceUpdate();
 
-    // Update tree header when active folder changes
+    // Update tree header when active folder changes; clear selection on folder switch
     useEffect(() => {
         setTreeHeader(Util.getFolderName(activeFolderPath, plugin.app));
-    }, [activeFolderPath]);
+        setSelectedFiles([]);
+        setSelectionMode(false);
+        lastSelectedFileRef.current = null;
+    }, [activeFolderPath, setSelectedFiles, setSelectionMode]);
+
+    // Clear selection on Escape
+    useEffect(() => {
+        const handleGlobalKeyDown = (e: KeyboardEvent) => {
+            if (e.key === 'Escape' && (selectedFiles.length > 0 || selectionMode)) {
+                setSelectedFiles([]);
+                setSelectionMode(false);
+                lastSelectedFileRef.current = null;
+            }
+        };
+        document.addEventListener('keydown', handleGlobalKeyDown);
+        return () => document.removeEventListener('keydown', handleGlobalKeyDown);
+    }, [selectedFiles, selectionMode, setSelectedFiles, setSelectionMode]);
 
     // Jump Panel: clickable breadcrumb path for navigating folders
     const breadcrumbSegments = useMemo(
@@ -168,6 +192,26 @@ export function FileComponent(props: FilesProps) {
         }
         return ranks;
     }, [ozFileList, plugin.settings.highlightRecentFiles, plugin.settings.recentFilesCount]);
+
+    const setOzPinnedFiles = usePluginStore((s) => s.setOzPinnedFileList);
+    const enterSelectionMode = useCallback((filePath: string) => {
+        setSelectedFiles([filePath]);
+        setSelectionMode(true);
+        lastSelectedFileRef.current = filePath;
+    }, [setSelectedFiles, setSelectionMode]);
+    const exitSelectionMode = useCallback(() => {
+        setSelectionMode(false);
+        setSelectedFiles([]);
+        lastSelectedFileRef.current = null;
+    }, [setSelectedFiles, setSelectionMode]);
+
+    const listStateRef = useRef({
+        filesToList,
+        selectedFiles,
+        ozPinnedFiles,
+        enterSelectionMode,
+    });
+    listStateRef.current = { filesToList, selectedFiles, ozPinnedFiles, enterSelectionMode };
 
     // Compute subfolder indicator map for files shown from subfolders.
     // Only visible when style is not 'off' and files from ≥2 distinct subfolders are displayed.
@@ -374,7 +418,16 @@ export function FileComponent(props: FilesProps) {
                 <div className="oz-explorer-container">
                     {/* Header */}
                     <div className={`oz-file-tree-header-wrapper${plugin.settings.fixedHeaderInFileList ? ' file-tree-header-fixed' : ''}`}>
-                        <div className="oz-flex-container">
+                        {selectionMode ? (
+                            <SelectionHeader
+                                selectedCount={selectedFiles.length}
+                                allSelected={filesToList.length > 0 && selectedFiles.length === filesToList.length}
+                                onSelectAll={() => setSelectedFiles(filesToList.map((f) => f.path))}
+                                onDeselectAll={() => setSelectedFiles([])}
+                                onDone={exitSelectionMode}
+                            />
+                        ) : (
+                            <div className="oz-flex-container">
                             <div className="oz-nav-action-button" style={{ marginLeft: '0px' }}>
                                 {['Horizontal', 'Vertical'].includes(plugin.settings.evernoteView) ? (
                                     <Icons.IoIosCloseCircleOutline
@@ -440,6 +493,7 @@ export function FileComponent(props: FilesProps) {
                                 </div>
                             </div>
                         </div>
+                        )}
 
                         {searchBoxVisible && (
                             <div className="oz-input-container">
@@ -532,6 +586,12 @@ export function FileComponent(props: FilesProps) {
                                                     : undefined
                                             }
                                             previewOptions={previewOptions}
+                                            isSelected={selectedPaths.has(file.path)}
+                                            selectionMode={selectionMode}
+                                            setSelectionMode={setSelectionMode}
+                                            listStateRef={listStateRef}
+                                            setSelectedFiles={setSelectedFiles}
+                                            lastSelectedFileRef={lastSelectedFileRef}
                                         />
                                     </div>
                                 );
@@ -539,6 +599,15 @@ export function FileComponent(props: FilesProps) {
                         </div>
                     </div>
                     {/* End: File List */}
+                    {selectionMode && (
+                        <SelectionActionBar
+                            plugin={plugin}
+                            selectedFiles={selectedFiles}
+                            ozPinnedFiles={ozPinnedFiles}
+                            setOzPinnedFiles={setOzPinnedFiles}
+                            onDone={exitSelectionMode}
+                        />
+                    )}
                 </div>
             </div>
         </React.Fragment>
@@ -557,10 +626,21 @@ interface NavFileProps {
      *  flushes — a Map prop would be a fresh object and re-render every row. */
     subfolderIndex?: number;
     previewOptions: PreviewOptions | null;
+    isSelected: boolean;
+    selectionMode: boolean;
+    setSelectionMode: (value: boolean) => void;
+    listStateRef: React.MutableRefObject<{
+        filesToList: OZFile[];
+        selectedFiles: string[];
+        ozPinnedFiles: OZFile[];
+        enterSelectionMode: (filePath: string) => void;
+    }>;
+    setSelectedFiles: (files: string[] | ((prev: string[]) => string[])) => void;
+    lastSelectedFileRef: React.MutableRefObject<string | null>;
 }
 
 const NavFile = React.memo((props: NavFileProps) => {
-    const { file, plugin, recentRank, isPinned, subfolderIndex, previewOptions } = props;
+    const { file, plugin, recentRank, isPinned, subfolderIndex, previewOptions, isSelected, selectionMode, setSelectionMode, listStateRef, setSelectedFiles, lastSelectedFileRef } = props;
 
     // Pin state arrives via the `isPinned` prop (parent re-renders on pin changes for the
     // re-sort anyway). Context-menu handlers read the pin list at event time instead.
@@ -570,20 +650,24 @@ const NavFile = React.memo((props: NavFileProps) => {
 
     const [hoverActive, setHoverActive] = useState<boolean>(false);
 
-    const handleLongPress = useCallback(
-        (e: React.TouchEvent) => {
+    const triggerContextMenu = useCallback(
+        (e: React.MouseEvent | React.TouchEvent) => {
+            const { ozPinnedFiles, selectedFiles: sf, enterSelectionMode } = listStateRef.current;
             FileViewHandlers.triggerContextMenu({
                 file,
                 e,
                 plugin,
-                ozPinnedFiles: usePluginStore.getState().ozPinnedFileList,
+                ozPinnedFiles,
                 setOzPinnedFiles,
+                selectedFiles: sf,
+                setSelectedFiles,
+                onEnterSelectionMode: selectionMode ? undefined : () => enterSelectionMode(file.path),
             });
         },
-        [file, plugin, setOzPinnedFiles]
+        [file, plugin, setOzPinnedFiles, setSelectedFiles, selectionMode, listStateRef]
     );
 
-    const longPressEvents = useLongPress(handleLongPress, 500);
+    const longPressEvents = useLongPress(triggerContextMenu as any, 500);
 
     useEffect(() => {
         const handleKeyDownEvent = (e: KeyboardEvent) => {
@@ -614,12 +698,38 @@ const NavFile = React.memo((props: NavFileProps) => {
     }, [plugin.settings.showFileNameAsFullPath, file.path]);
 
     const handleFileClick = (e: React.MouseEvent) => {
-        FileViewHandlers.openFile({
-            e,
-            file,
-            plugin,
-            setActiveOzFile,
-        });
+        // Any multi-select (Ctrl/Cmd or Shift click) switches on selection mode
+        if ((selectionMode && !e.shiftKey) || e.metaKey || e.ctrlKey) {
+            setSelectedFiles((prev) => (prev.includes(file.path) ? prev.filter((p) => p !== file.path) : [...prev, file.path]));
+            lastSelectedFileRef.current = file.path;
+            setSelectionMode(true);
+        } else if (e.shiftKey) {
+            setSelectionMode(true);
+            const { filesToList } = listStateRef.current;
+            const anchor = lastSelectedFileRef.current || file.path;
+            const anchorIndex = filesToList.findIndex((f) => f.path === anchor);
+            const currentIndex = filesToList.findIndex((f) => f.path === file.path);
+
+            if (anchorIndex !== -1 && currentIndex !== -1) {
+                const start = Math.min(anchorIndex, currentIndex);
+                const end = Math.max(anchorIndex, currentIndex);
+                const rangePaths = filesToList.slice(start, end + 1).map((f) => f.path);
+                setSelectedFiles(rangePaths);
+            } else {
+                setSelectedFiles([file.path]);
+                lastSelectedFileRef.current = file.path;
+            }
+        } else {
+            // Single selection & open
+            setSelectedFiles([file.path]);
+            lastSelectedFileRef.current = file.path;
+            FileViewHandlers.openFile({
+                e,
+                file,
+                plugin,
+                setActiveOzFile,
+            });
+        }
     };
 
     const useStarForRecent = useMemo(() => {
@@ -638,22 +748,16 @@ const NavFile = React.memo((props: NavFileProps) => {
         return { '--oz-fta-subfolder-tint': `var(--oz-fta-subfolder-color-${subfolderIndex})` } as React.CSSProperties;
     }, [subfolderIndex, plugin.settings.subfolderIndicatorStyle]);
 
-    const handleContextMenu = useCallback(
-        (e: React.MouseEvent) => {
-            FileViewHandlers.triggerContextMenu({
-                e,
-                file,
-                plugin,
-                ozPinnedFiles: usePluginStore.getState().ozPinnedFileList,
-                setOzPinnedFiles,
-            });
-        },
-        [file, plugin, setOzPinnedFiles]
-    );
+
 
     const titleElement = (
         <div className="oz-nav-file-title" data-path={file.path}>
             <div className="oz-nav-file-title-content">
+                {selectionMode && (
+                    <span className={'oz-nav-file-checkbox' + (isSelected ? ' is-checked' : '')} role="checkbox" aria-checked={isSelected}>
+                        {isSelected && <Icons.BiCheck size={14} />}
+                    </span>
+                )}
                 {plugin.settings.iconBeforeFileName && <FileIcon className="oz-nav-file-icon" size={15} />}
                 {fileDisplayName}
                 {useStarForRecent && <Icons.FaStar className="oz-recent-file-star-icon" size={12} />}
@@ -674,7 +778,9 @@ const NavFile = React.memo((props: NavFileProps) => {
             className={
                 'oz-nav-file' +
                 (previewOptions ? ' oz-nav-file-preview-mode' : '') +
+                (selectionMode ? ' oz-nav-file-selection-mode' : '') +
                 (isActive ? ' is-active' : '') +
+                (isSelected ? ' is-selected' : '') +
                 recentFileClass +
                 (subfolderIndex !== undefined && plugin.settings.subfolderIndicatorStyle === 'with-indicators'
                     ? ' oz-nav-file-subfolder-tint'
@@ -689,11 +795,12 @@ const NavFile = React.memo((props: NavFileProps) => {
                     e,
                     file,
                     plugin,
+                    selectedFiles: listStateRef.current.selectedFiles,
                 })
             }
             onClick={handleFileClick}
             onAuxClick={(e) => FileViewHandlers.onAuxClick({ e, plugin, file })}
-            onContextMenu={handleContextMenu}
+            onContextMenu={triggerContextMenu}
             onMouseEnter={(e) =>
                 FileViewHandlers.mouseEnteredOnFile({
                     e,
@@ -759,6 +866,73 @@ const NavFilePreview = (props: { file: OZFile; plugin: FileTreeAlternativePlugin
                 </div>
             </div>
             {thumbnailSrc && <img className="oz-nav-file-preview-thumbnail" src={thumbnailSrc} loading="lazy" draggable={false} alt="" />}
+        </div>
+    );
+};
+
+/* ----------- SELECTION MODE HEADER & ACTION BAR ----------- */
+
+const SelectionHeader = (props: {
+    selectedCount: number;
+    allSelected: boolean;
+    onSelectAll: () => void;
+    onDeselectAll: () => void;
+    onDone: () => void;
+}) => {
+    const { selectedCount, allSelected, onSelectAll, onDeselectAll, onDone } = props;
+    return (
+        <div className="oz-flex-container oz-selection-header">
+            <button className="oz-selection-header-button" onClick={allSelected ? onDeselectAll : onSelectAll}>
+                {allSelected ? 'Deselect all' : 'Select all'}
+            </button>
+            <div className="oz-selection-count">{selectedCount} selected</div>
+            <button className="oz-selection-header-button mod-cta" onClick={onDone}>
+                Done
+            </button>
+        </div>
+    );
+};
+
+const SelectionActionBar = (props: {
+    plugin: FileTreeAlternativePlugin;
+    selectedFiles: string[];
+    ozPinnedFiles: OZFile[];
+    setOzPinnedFiles: (list: OZFile[]) => void;
+    onDone: () => void;
+}) => {
+    const { plugin, selectedFiles, ozPinnedFiles, setOzPinnedFiles, onDone } = props;
+    const nothingSelected = selectedFiles.length === 0;
+    const allPinned = FileViewHandlers.allFilesPinned(selectedFiles, ozPinnedFiles);
+
+    return (
+        <div className="oz-selection-action-bar">
+            <button
+                className="oz-selection-action"
+                disabled={nothingSelected}
+                onClick={() => {
+                    FileViewHandlers.moveFiles({ plugin, filePaths: selectedFiles });
+                    onDone();
+                }}>
+                <Icons.MdDriveFileMove size={20} />
+                <span>Move</span>
+            </button>
+            <button
+                className="oz-selection-action"
+                disabled={nothingSelected}
+                onClick={() => {
+                    FileViewHandlers.togglePinFiles({ plugin, filePaths: selectedFiles, ozPinnedFiles, setOzPinnedFiles });
+                    onDone();
+                }}>
+                <Icons.FaThumbtack size={17} />
+                <span>{allPinned ? 'Unpin' : 'Pin'}</span>
+            </button>
+            <button
+                className="oz-selection-action mod-warning"
+                disabled={nothingSelected}
+                onClick={() => FileViewHandlers.deleteFiles({ plugin, filePaths: selectedFiles, onDeleted: onDone })}>
+                <Icons.BiTrash size={20} />
+                <span>Delete</span>
+            </button>
         </div>
     );
 };

@@ -14,6 +14,8 @@ export interface PluginStoreState {
     ozPinnedFileList: OZFile[];
     openFolders: string[];
     showSubFolders: boolean;
+    selectedFiles: string[];
+    selectionMode: boolean;
     focusedFolder: TFolder | null;
     recentModifiedFolders: Map<string, number>;
     recentFolderDepth: Map<string, number>;
@@ -33,6 +35,8 @@ interface PluginStoreActions {
     setOzPinnedFileList: (list: OZFile[]) => void;
     setOpenFolders: (folders: string[]) => void;
     setShowSubFolders: (show: boolean) => void;
+    setSelectedFiles: (files: string[] | ((prev: string[]) => string[])) => void;
+    setSelectionMode: (value: boolean) => void;
     setFocusedFolder: (folder: TFolder | null) => void;
     setRecentModifiedFolders: (folders: Map<string, number>) => void;
     setRecentFolderDepth: (depth: Map<string, number>) => void;
@@ -61,6 +65,8 @@ export const usePluginStore = create<PluginStore>()((set) => ({
     ozPinnedFileList: [] as OZFile[],
     openFolders: [] as string[],
     showSubFolders: false,
+    selectedFiles: [] as string[],
+    selectionMode: false,
     focusedFolder: null as TFolder | null,
     recentModifiedFolders: new Map<string, number>(),
     recentFolderDepth: new Map<string, number>(),
@@ -79,6 +85,10 @@ export const usePluginStore = create<PluginStore>()((set) => ({
     setOzPinnedFileList: (ozPinnedFileList) => set({ ozPinnedFileList }),
     setOpenFolders: (openFolders) => set({ openFolders }),
     setShowSubFolders: (showSubFolders) => set({ showSubFolders }),
+    setSelectedFiles: (files) => set((state) => ({
+        selectedFiles: typeof files === 'function' ? (files as (prev: string[]) => string[])(state.selectedFiles) : files
+    })),
+    setSelectionMode: (value) => set({ selectionMode: value }),
     setFocusedFolder: (focusedFolder) => set({ focusedFolder }),
     setRecentModifiedFolders: (recentModifiedFolders) => set({ recentModifiedFolders }),
     setRecentFolderDepth: (recentFolderDepth) => set({ recentFolderDepth }),
