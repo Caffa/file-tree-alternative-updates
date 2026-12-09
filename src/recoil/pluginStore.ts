@@ -15,6 +15,7 @@ export interface PluginStoreState {
     openFolders: string[];
     showSubFolders: boolean;
     selectedFiles: string[];
+    treeVisible: boolean;
     selectionMode: boolean;
     focusedFolder: TFolder | null;
     recentModifiedFolders: Map<string, number>;
@@ -24,6 +25,7 @@ export interface PluginStoreState {
 }
 
 interface PluginStoreActions {
+    setTreeVisible: (treeVisible: boolean) => void;
     setView: (view: string) => void;
     setActiveFolderPath: (path: string) => void;
     setActiveOZFile: (file: OZFile | null) => void;
@@ -67,6 +69,7 @@ export const usePluginStore = create<PluginStore>()((set) => ({
     showSubFolders: false,
     selectedFiles: [] as string[],
     selectionMode: false,
+    treeVisible: false,
     focusedFolder: null as TFolder | null,
     recentModifiedFolders: new Map<string, number>(),
     recentFolderDepth: new Map<string, number>(),
@@ -74,6 +77,7 @@ export const usePluginStore = create<PluginStore>()((set) => ({
     recentFolderTrailIndex: new Map<string, number>(),
 
     // Actions
+    setTreeVisible: (treeVisible) => set({ treeVisible }),
     setView: (view) => set({ view }),
     setActiveFolderPath: (activeFolderPath) => set({ activeFolderPath }),
     setActiveOZFile: (activeOZFile) => set({ activeOZFile }),
