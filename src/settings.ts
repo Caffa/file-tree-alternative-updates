@@ -11,6 +11,8 @@ export type FolderSortType = 'name' | 'item-number' | 'last-update';
 export type DeleteFileOption = 'trash' | 'permanent' | 'system-trash';
 export type EvernoteViewOption = 'Disabled' | 'Horizontal' | 'Vertical';
 export type SubfolderIndicatorStyle = 'off' | 'minimal' | 'with-indicators';
+export type FileListStyle = 'compact' | 'preview';
+
 
 export interface FileTreeAlternativePluginSettings {
     openViewOnStart: boolean;
@@ -48,6 +50,14 @@ export interface FileTreeAlternativePluginSettings {
     recentFoldersCount: number;
     highlightRecentFiles: boolean;
     recentFilesCount: number;
+    fileListStyle: FileListStyle;
+    previewLines: number;
+    previewShowThumbnail: boolean;
+    previewShowTags: boolean;
+    previewShowAliases: boolean;
+    previewPropertyKey: string;
+    mobileTouchFriendly: boolean;
+
 }
 
 export const DEFAULT_SETTINGS: FileTreeAlternativePluginSettings = {
@@ -86,6 +96,14 @@ export const DEFAULT_SETTINGS: FileTreeAlternativePluginSettings = {
     recentFoldersCount: 1,
     highlightRecentFiles: true,
     recentFilesCount: 3,
+    fileListStyle: 'preview',
+    previewLines: 2,
+    previewShowThumbnail: true,
+    previewShowTags: true,
+    previewShowAliases: true,
+    previewPropertyKey: '',
+    mobileTouchFriendly: false,
+
 };
 
 export class FileTreeAlternativePluginSettingsTab extends PluginSettingTab {

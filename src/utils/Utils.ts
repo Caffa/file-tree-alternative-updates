@@ -1,4 +1,4 @@
-import { TFile, TFolder, App, Keymap, Platform } from 'obsidian';
+import { TFile, TFolder, App, Keymap, Platform, normalizePath } from 'obsidian';
 import FileTreeAlternativePlugin from 'main';
 import { FolderFileCountMap, FolderTree, OZFile, BookmarksPluginItem } from 'utils/types';
 import { VaultChangeModal } from 'modals';
@@ -39,7 +39,7 @@ export const getVisibleTFilesUnderPath = (params: {
     const { path, plugin, getAllFiles, excludedExtensions, excludedFolders } = params;
     const filesUnderPath: TFile[] = [];
     const showFilesFromSubFolders = getAllFiles ? true : plugin.settings.showFilesFromSubFolders;
-    const folderObj = plugin.app.vault.getFolderByPath(path);
+    const folderObj = (path === '' || path === '/') ? plugin.app.vault.getRoot() : plugin.app.vault.getFolderByPath(path);
     if (!folderObj) return filesUnderPath;
     recursiveFx(folderObj, plugin.app);
     function recursiveFx(folderObj: TFolder, app: App) {
@@ -96,6 +96,7 @@ export const cancelChunkedFileListBuild = (): void => {
     if (fileListBuildTimer !== null) {
         clearTimeout(fileListBuildTimer);
         fileListBuildTimer = null;
+
     }
     fileListBuildActive = false;
 };
@@ -549,9 +550,10 @@ export const MOBILE_TUNING = {
 export const isTreeHidden = (): boolean => MOBILE_TUNING.isMobile && !usePluginStore.getState().treeVisible;
 
 export const createNewFile = async (e: React.MouseEvent | null, folderPath: string, plugin: FileTreeAlternativePlugin) => {
-    const targetFolder = plugin.app.vault.getFolderByPath(folderPath);
-    if (!targetFolder) return;
-    const modal = new VaultChangeModal(plugin, targetFolder, 'create note');
+
+    let targetFolder = folderPath === '' || folderPath === '/' ? plugin.app.vault.getRoot() : plugin.app.vault.getAbstractFileByPath(folderPath);
+    if (!targetFolder || !(targetFolder instanceof TFolder)) return;
+    let modal = new VaultChangeModal(plugin, targetFolder, 'create note');
     modal.open();
 };
 
@@ -604,16 +606,20 @@ export const removeScoped = (key: string): void => {
     }
 };
 
-export const getBookmarksPluginItems = (): BookmarksPluginItem[] => {
-    return (app as any).internalPlugins.plugins['bookmarks'].instance.items as BookmarksPluginItem[];
+export const getBookmarksPluginItems = (app: App): BookmarksPluginItem[] => {
+    return (app as any).internalPlugins?.plugins['bookmarks']?.instance?.items as BookmarksPluginItem[];
 };
 
-export const getBookmarkTitle = (title: string): BookmarksPluginItem => {
-    let bookmarkItems = getBookmarksPluginItems();
+export const getBookmarkTitle = (title: string, app: App): BookmarksPluginItem => {
+    let bookmarkItems = getBookmarksPluginItems(app);
+    if (!bookmarkItems) return null;
     let titleParts = title.split('/');
     let currentItem: BookmarksPluginItem = bookmarkItems.find((b) => b.title === titleParts[0]);
+    if (!currentItem) return null;
     for (let i = 1; i < titleParts.length; i++) {
+        if (!currentItem.items) return null;
         currentItem = currentItem.items.find((b) => b.title === titleParts[i]);
+        if (!currentItem) return null;
     }
     return currentItem;
 };

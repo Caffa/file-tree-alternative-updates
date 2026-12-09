@@ -1,5 +1,6 @@
-import { TFolder, Notice } from 'obsidian';
+import { TFolder, Notice, normalizePath, Platform } from 'obsidian';
 import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
+
 import FileTreeAlternativePlugin from 'main';
 import { getFolderIcon, IoMdArrowDropright } from 'utils/icons';
 import { usePluginStore } from '../../../recoil/pluginStore';
@@ -133,11 +134,20 @@ export default function Tree(props: TreeProps) {
     const folderCount = folderFileCountMap[props.folder.path];
 
     const onFolderDragStart = (e: React.DragEvent<HTMLDivElement>, folder: TFolder) => {
+        e.stopPropagation();
         e.dataTransfer.setData('application/json', JSON.stringify({ folderPath: folder.path }));
 
         let dragManager = (props.plugin.app as any).dragManager;
-        const dragData = dragManager.dragFile(e.nativeEvent, folder);
-        dragManager.onDragStart(e.nativeEvent, dragData);
+        if (dragManager) {
+            try {
+                if (typeof dragManager.dragFolder === 'function') {
+                    const dragData = dragManager.dragFolder(e.nativeEvent, folder);
+                    dragManager.onDragStart(e.nativeEvent, dragData);
+                }
+            } catch (err) {
+                console.warn('Obsidian dragManager error:', err);
+            }
+        }
     };
 
     // Drag counter for native dragEnter/dragLeave coordination
@@ -215,7 +225,7 @@ export default function Tree(props: TreeProps) {
             <div
                 style={{ ...props.style }}
                 className="treeview"
-                draggable
+                draggable={!Platform.isPhone}
                 onDragStart={(e) => onFolderDragStart(e, props.folder)}>
                 <div
                     className={'oz-folder-element' + (highlight ? ' drag-entered' : '') + (recentClassName ? ' ' + recentClassName : '')}
@@ -239,6 +249,7 @@ export default function Tree(props: TreeProps) {
                             {...longPressEvents}>
                             <div className="oz-folder-type" style={{ marginRight: props.type ? 10 : 0 }}>
                                 {props.type}
+
                             </div>
                             <div
                                 className={`oz-folder-name ${isFolderActive ? 'is-folder-active' : ''}${
@@ -258,19 +269,10 @@ export default function Tree(props: TreeProps) {
                             )}
                         </div>
                     </div>
+                    {/* Subfolders are only mounted while open, so collapsed subtrees cost nothing to render */}
+                    {props.children && open && <div className="oz-folder-contents">{props.children}</div>}
                 </div>
             </div>
-            {props.children && (
-                <div
-                    className="oz-folder-contents"
-                    style={{
-                        height: open ? 'auto' : 0,
-                        opacity: open ? 1 : 0,
-                        display: open ? 'inherit' : 'none',
-                    }}>
-                    {props.children}
-                </div>
-            )}
         </React.Fragment>
     );
 }

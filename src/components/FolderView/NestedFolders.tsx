@@ -44,6 +44,7 @@ export function NestedFolders(props: NestedFoldersProps) {
         // be re-sorted in place (Array.sort mutates, which would corrupt the stored tree)
         let newTree: FolderTree[] = [...folderTree];
         newTree = newTree.sort((a, b) => {
+
             if (plugin.settings.sortFoldersBy === 'name') {
                 return a.folder.name.localeCompare(b.folder.name, 'en', { numeric: true });
             } else if (plugin.settings.sortFoldersBy === 'item-number') {
@@ -55,6 +56,7 @@ export function NestedFolders(props: NestedFoldersProps) {
                 let bTime = recentFolderMtimes.get(b.folder.path) || 0;
                 return bTime - aTime; // most recently modified first
             }
+            return 0;
         });
         return newTree;
     };

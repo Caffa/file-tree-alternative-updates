@@ -7,7 +7,7 @@ import { usePluginStore } from '../../recoil/pluginStore';
 import useForceUpdate from 'hooks/ForceUpdate';
 import useLongPress from 'hooks/useLongPress';
 import * as FileViewHandlers from 'components/FileView/handlers';
-import { TFolder } from 'obsidian';
+import { TFolder, Platform } from 'obsidian';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { registerVirtualFileScroller, unregisterVirtualFileScroller } from 'utils/virtualListBridge';
 
@@ -61,12 +61,13 @@ export function FileComponent(props: FilesProps) {
     const [searchPhrase, setSearchPhrase] = useState<string>('');
     const [searchBoxVisible, setSearchBoxVisible] = useState<boolean>(false);
     const [treeHeader, setTreeHeader] = useState<string>(Util.getFolderName(activeFolderPath, plugin.app));
-
     // Force Update
     const forceUpdate = useForceUpdate();
 
-    // Folder Name Update once Active Folder Path Change
-    useEffect(() => setTreeHeader(Util.getFolderName(activeFolderPath, plugin.app)), [activeFolderPath]);
+    // Update tree header when active folder changes
+    useEffect(() => {
+        setTreeHeader(Util.getFolderName(activeFolderPath, plugin.app));
+    }, [activeFolderPath]);
 
     // Jump Panel: clickable breadcrumb path for navigating folders
     const breadcrumbSegments = useMemo(
@@ -582,6 +583,15 @@ const NavFile = React.memo((props: NavFileProps) => {
         return plugin.settings.showFileNameAsFullPath ? Util.getFileNameAndExtension(file.path).fileName : file.basename;
     }, [plugin.settings.showFileNameAsFullPath, file.path]);
 
+    const handleFileClick = (e: React.MouseEvent) => {
+        FileViewHandlers.openFile({
+            e,
+            file,
+            plugin,
+            setActiveOzFile,
+        });
+    };
+
     const useStarForRecent = useMemo(() => {
         return plugin.settings.subfolderIndicatorStyle === 'with-indicators' && recentRank !== undefined && recentRank < plugin.settings.recentFilesCount;
     }, [recentRank, plugin.settings.recentFilesCount, plugin.settings.subfolderIndicatorStyle]);
@@ -623,7 +633,8 @@ const NavFile = React.memo((props: NavFileProps) => {
             }
             style={tintStyle}
             key={file.path}
-            draggable
+            // On phones a held finger would start a drag instead of opening the context menu
+            draggable={!Platform.isPhone}
             onDragStart={(e) =>
                 FileViewHandlers.dragStarted({
                     e,
@@ -631,14 +642,7 @@ const NavFile = React.memo((props: NavFileProps) => {
                     plugin,
                 })
             }
-            onClick={(e) =>
-                FileViewHandlers.openFile({
-                    e,
-                    file,
-                    plugin,
-                    setActiveOzFile,
-                })
-            }
+            onClick={handleFileClick}
             onAuxClick={(e) => FileViewHandlers.onAuxClick({ e, plugin, file })}
             onContextMenu={handleContextMenu}
             onMouseEnter={(e) =>

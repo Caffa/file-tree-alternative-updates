@@ -7,6 +7,8 @@ import { eventBus } from 'utils/eventBus';
 import { getBookmarkTitle, deriveRecentFolders, MOBILE_TUNING, loadScoped, saveScoped, removeScoped, isTreeHidden, invalidateOZFileCache, clearOZFileCache, getFolderNoteCountMap, debounce } from 'utils/Utils';
 import { getFileTreeLeaves } from './utils/leafGuards';
 import { usePluginStore } from './recoil/pluginStore';
+import * as PreviewCache from 'utils/previewCache';
+
 
 export default class FileTreeAlternativePlugin extends Plugin {
     settings: FileTreeAlternativePluginSettings;
@@ -47,6 +49,7 @@ export default class FileTreeAlternativePlugin extends Plugin {
         // Load Settings
         this.addSettingTab(new FileTreeAlternativePluginSettingsTab(this.app, this));
         await this.loadSettings();
+        this.refreshBodyClasses();
 
         // Clear stale OZFile conversion cache on plugin load
         clearOZFileCache();
@@ -171,19 +174,26 @@ export default class FileTreeAlternativePlugin extends Plugin {
             },
         });
 
-        // Add event listeners for vault changes (using registerEvent for proper cleanup)
-        this.registerEvent(this.app.vault.on('create', this.onCreate));
-        this.registerEvent(this.app.vault.on('delete', this.onDelete));
-        this.registerEvent(this.app.vault.on('modify', this.onModify));
-        this.registerEvent(this.app.vault.on('rename', this.onRename));
+                // Add event listener for vault changes
+        // Registered after layout is ready: during vault load Obsidian fires 'create' for every existing file,
+        // which would otherwise trigger a view update (and folder count recalculation) per file on startup
+        this.app.workspace.onLayoutReady(() => {
+            this.registerEvent(this.app.vault.on('create', this.onCreate));
+            this.registerEvent(this.app.vault.on('delete', this.onDelete));
+            this.registerEvent(this.app.vault.on('modify', this.onModify));
+            this.registerEvent(this.app.vault.on('rename', this.onRename));
+            // Note previews depend on content, tags and embeds, which are all up to date once the metadata cache changed
+            this.registerEvent(this.app.metadataCache.on('changed', (file) => PreviewCache.invalidatePreview(file.path)));
+        });
 
-        // Subscribe to the store's visibility flag so IO-driven transitions
+// Subscribe to the store's visibility flag so IO-driven transitions
         // (IntersectionObserver in MainComponent) drain queued recent-folder work.
         // This is the single transition consumer; avoid adding other callers.
         usePluginStore.subscribe((state, prev) => {
             if (state.treeVisible && !prev.treeVisible) {
                 this.onTreeBecameVisible();
             }
+
         });
 
         // Ribbon Icon For Opening
@@ -223,7 +233,16 @@ export default class FileTreeAlternativePlugin extends Plugin {
             this.recentFoldersPersistTimer = null;
         }
         this.flushRecentFoldersCache(true);
+        // Vault event listeners are removed automatically via registerEvent
+        PreviewCache.clearPreviewCache();
+        document.body.removeClass('oz-fta-touch-friendly');
+
     }
+
+    // Body classes for styles that depend on settings
+    refreshBodyClasses = () => {
+        document.body.toggleClass('oz-fta-touch-friendly', this.settings.mobileTouchFriendly);
+    };
 
     async loadSettings() {
         const savedData = await this.loadData();
@@ -231,6 +250,10 @@ export default class FileTreeAlternativePlugin extends Plugin {
         // Migrate recentFoldersCount from string (dropdown) to number
         if (typeof (this.settings as any).recentFoldersCount === 'string') {
             (this.settings as any).recentFoldersCount = parseInt((this.settings as any).recentFoldersCount, 10) || 1;
+        }
+        // Preview is the default for new installs only, existing users keep the compact list they are used to
+        if (savedData && savedData.fileListStyle === undefined) {
+            this.settings.fileListStyle = 'compact';
         }
     }
 
@@ -258,7 +281,7 @@ export default class FileTreeAlternativePlugin extends Plugin {
         let dataPath: string = treeItem.getAttribute('data-path');
         if (!dataPath || dataPath === '') return;
         // Find the bookmark from the items
-        let bookmarkItem = getBookmarkTitle(dataPath);
+        let bookmarkItem = getBookmarkTitle(dataPath, this.app);
         // Create Custom Menu only if Shift is Used
         if ((event as any).shiftKey) {
             if (!bookmarkItem) return;
@@ -430,6 +453,7 @@ export default class FileTreeAlternativePlugin extends Plugin {
         } catch (e) {
             console.warn('File Tree Alternative: onRename failed', e);
         }
+
     };
 
     refreshIconRibbon = () => {

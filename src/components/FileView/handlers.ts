@@ -3,11 +3,11 @@ import { VaultChangeModal, MoveSuggestionModal, ConfirmationModal } from 'modals
 import { OZFile, eventTypes } from 'utils/types';
 import { eventBus } from 'utils/eventBus';
 import * as Util from 'utils/Utils';
-import { TFile, TFolder } from 'obsidian';
+import { TFile, TFolder, Menu, normalizePath } from 'obsidian';
+import { prepareQueryMatcher } from 'utils/searchQuery';
 import * as newFileUtils from 'utils/newFile';
 
 import * as Icons from 'utils/icons';
-import { Menu } from 'obsidian';
 import { isMouseEvent } from 'hooks/useLongPress';
 import { SortType } from 'settings';
 
@@ -16,9 +16,11 @@ import { SortType } from 'settings';
 // Function After an External File Dropped into Folder Name
 export const handleOnDropFiles = (params: { files: File[]; activeFolderPath: string; plugin: FileTreeAlternativePlugin }) => {
     let { files, activeFolderPath, plugin } = params;
+    const isRoot = activeFolderPath === '' || activeFolderPath === '/';
     files.map(async (file) => {
         file.arrayBuffer().then((arrayBuffer) => {
-            plugin.app.vault.adapter.writeBinary(activeFolderPath + '/' + file.name, arrayBuffer);
+            const targetPath = normalizePath(isRoot ? file.name : `${activeFolderPath}/${file.name}`);
+            plugin.app.vault.adapter.writeBinary(targetPath, arrayBuffer);
         });
     });
 };
@@ -39,7 +41,10 @@ const getFilesWithName = (params: {
         excludedFolders: excludedFolders,
         getAllFiles: getAllFiles,
     });
-    const filteredFiles = files.filter((file) => file.basename.toLowerCase().includes(searchPhrase.toLowerCase().trimStart()));
+    // Case-insensitive term matching (~term for fuzzy) combined with AND / OR / NOT operators
+    const queryMatches = prepareQueryMatcher(searchPhrase);
+    var filteredFiles = files.filter((file) => queryMatches([file.basename]));
+
     return filteredFiles;
 };
 
@@ -79,6 +84,7 @@ const getFilesWithTag = (params: {
 }): Set<OZFile> => {
     let { searchTag, plugin, focusedFolder, excludedExtensions, excludedFolders } = params;
     let filesWithTag: Set<OZFile> = new Set();
+    const queryMatches = prepareQueryMatcher(searchTag);
     let ozFiles = Util.getFilesUnderPath({
         path: plugin.settings.allSearchOnlyInFocusedFolder ? focusedFolder.path : '/',
         plugin: plugin,
@@ -91,11 +97,8 @@ const getFilesWithTag = (params: {
             f: ozFile,
             plugin: plugin,
         });
-        for (let fileTag of fileTags) {
-            if (fileTag.toLowerCase().includes(searchTag.toLowerCase().trimStart())) {
-                if (!filesWithTag.has(ozFile)) filesWithTag.add(ozFile);
-            }
-        }
+        if (fileTags.length > 0 && queryMatches(fileTags)) filesWithTag.add(ozFile);
+
     }
     return filesWithTag;
 };
@@ -106,6 +109,9 @@ export const handleRevealActiveFileButton = (params: { plugin: FileTreeAlternati
         file: plugin.app.workspace.getActiveFile(),
     });
 };
+
+// Same ordering as localeCompare(..., 'en', { numeric: true }), but the collator is built once instead of on every comparison
+const fileNameCollator = new Intl.Collator('en', { numeric: true });
 
 // Sort - Filter Files Depending on Preferences
 export const sortedFiles = (params: { fileList: OZFile[]; plugin: FileTreeAlternativePlugin; ozPinnedFiles: OZFile[] }) => {
@@ -120,6 +126,7 @@ export const sortedFiles = (params: { fileList: OZFile[]; plugin: FileTreeAltern
     const pinnedPaths = new Set(ozPinnedFiles.map((f) => f.path));
     // Sort File by Name or Last Content Update, moving pinned files to the front
     sortedfileList = sortedfileList.sort((a, b) => {
+
         const aPinned = pinnedPaths.has(a.path);
         const bPinned = pinnedPaths.has(b.path);
         if (aPinned && !bPinned) {
@@ -127,20 +134,26 @@ export const sortedFiles = (params: { fileList: OZFile[]; plugin: FileTreeAltern
         } else if (!aPinned && bPinned) {
             return 1;
         }
+
+        let itemA = a;
+        let itemB = b;
         if (plugin.settings.sortReverse) {
-            [a, b] = [b, a];
+            itemA = b;
+            itemB = a;
         }
+
         if (plugin.settings.sortFilesBy === 'name') {
             return plugin.settings.showFileNameAsFullPath
-                ? a.path.localeCompare(b.path, 'en', { numeric: true })
-                : a.basename.localeCompare(b.basename, 'en', { numeric: true });
+                ? fileNameCollator.compare(itemA.path, itemB.path)
+                : fileNameCollator.compare(itemA.basename, itemB.basename);
         } else if (plugin.settings.sortFilesBy === 'last-update') {
-            return b.stat.mtime - a.stat.mtime;
+            return itemB.stat.mtime - itemA.stat.mtime;
         } else if (plugin.settings.sortFilesBy === 'created') {
-            return b.stat.ctime - a.stat.ctime;
+            return itemB.stat.ctime - itemA.stat.ctime;
         } else if (plugin.settings.sortFilesBy === 'file-size') {
-            return b.stat.size - a.stat.size;
+            return itemB.stat.size - itemA.stat.size;
         }
+        return 0;
     });
     return sortedfileList;
 };
@@ -254,6 +267,60 @@ export const handleSearch = (params: {
     setOzFileList(filteredFiles);
 };
 
+// ----> BULK FILE ACTIONS (multi-select context menu & selection mode action bar) <----- \\
+
+const pathsToOzFiles = (plugin: FileTreeAlternativePlugin, filePaths: string[]): OZFile[] =>
+    filePaths
+        .map((p) => {
+            const af = plugin.app.vault.getAbstractFileByPath(p);
+            return af instanceof TFile ? Util.TFile2OZFile(af) : null;
+        })
+        .filter(Boolean);
+
+export const moveFiles = (params: { plugin: FileTreeAlternativePlugin; filePaths: string[] }) => {
+    const ozFilesToMove = pathsToOzFiles(params.plugin, params.filePaths);
+    if (ozFilesToMove.length === 0) return;
+    new MoveSuggestionModal(params.plugin.app, ozFilesToMove[0], ozFilesToMove).open();
+};
+
+export const deleteFiles = (params: { plugin: FileTreeAlternativePlugin; filePaths: string[]; onDeleted?: () => void }) => {
+    const { plugin, filePaths, onDeleted } = params;
+    let confirmationModal = new ConfirmationModal(plugin, `Are you sure you want to delete ${filePaths.length} ${filePaths.length === 1 ? 'file' : 'files'}?`, function () {
+        let deleteOption = plugin.settings.deleteFileOption;
+        for (const path of filePaths) {
+            let fileToDelete = plugin.app.vault.getAbstractFileByPath(path);
+            if (!fileToDelete) continue;
+            if (deleteOption === 'permanent') {
+                plugin.app.vault.delete(fileToDelete, true);
+            } else if (deleteOption === 'system-trash') {
+                plugin.app.vault.trash(fileToDelete, true);
+            } else if (deleteOption === 'trash') {
+                plugin.app.vault.trash(fileToDelete, false);
+            }
+        }
+        if (onDeleted) onDeleted();
+    });
+    confirmationModal.open();
+};
+
+export const allFilesPinned = (filePaths: string[], ozPinnedFiles: OZFile[]) =>
+    filePaths.length > 0 && filePaths.every((p) => ozPinnedFiles.some((f) => f.path === p));
+
+export const togglePinFiles = (params: {
+    plugin: FileTreeAlternativePlugin;
+    filePaths: string[];
+    ozPinnedFiles: OZFile[];
+    setOzPinnedFiles: (list: OZFile[]) => void;
+}) => {
+    const { plugin, filePaths, ozPinnedFiles, setOzPinnedFiles } = params;
+    if (allFilesPinned(filePaths, ozPinnedFiles)) {
+        setOzPinnedFiles(ozPinnedFiles.filter((f) => !filePaths.includes(f.path)));
+    } else {
+        const toAdd = pathsToOzFiles(plugin, filePaths.filter((p) => !ozPinnedFiles.some((f) => f.path === p)));
+        setOzPinnedFiles([...ozPinnedFiles, ...toAdd]);
+    }
+};
+
 // ----> NAV FILE COMPONENT HANDLERS <----- \\
 
 // Handle Click Event on File - Allows Open with Cmd/Ctrl
@@ -280,17 +347,46 @@ export const getFileIcon = (params: { file: OZFile }) => {
 };
 
 // --> Dragging for File
-export const dragStarted = (params: { e: React.DragEvent<HTMLDivElement>; file: OZFile; plugin: FileTreeAlternativePlugin }) => {
-    let { e, file, plugin } = params;
+export const dragStarted = (params: {
+    e: React.DragEvent<HTMLDivElement>;
+    file: OZFile;
+    plugin: FileTreeAlternativePlugin;
+    selectedFiles?: string[];
+}) => {
+    let { e, file, plugin, selectedFiles } = params;
     let obsidianFile = plugin.app.vault.getAbstractFileByPath(file.path);
     if (!obsidianFile) return;
 
-    // json to move file to folder
-    e.dataTransfer.setData('application/json', JSON.stringify({ filePath: file.path }));
+    // If dragged file is in selectedFiles, drag all selected; otherwise drag only this file
+    const filesToDrag = selectedFiles && selectedFiles.includes(file.path) && selectedFiles.length > 0 ? selectedFiles : [file.path];
+
+    // JSON payload to move files to folder
+    e.dataTransfer.setData(
+        'application/json',
+        JSON.stringify({
+            filePath: file.path,
+            filePaths: filesToDrag,
+        })
+    );
 
     let dragManager = (plugin.app as any).dragManager;
-    const dragData = dragManager.dragFile(e.nativeEvent, obsidianFile);
-    dragManager.onDragStart(e.nativeEvent, dragData);
+    if (dragManager && obsidianFile instanceof TFile) {
+        try {
+            const obsidianFiles = filesToDrag
+                .map((p) => plugin.app.vault.getAbstractFileByPath(p))
+                .filter((f): f is TFile => f instanceof TFile);
+
+            if (obsidianFiles.length > 1 && typeof dragManager.dragFiles === 'function') {
+                const dragData = dragManager.dragFiles(e.nativeEvent, obsidianFiles);
+                dragManager.onDragStart(e.nativeEvent, dragData);
+            } else {
+                const dragData = dragManager.dragFile(e.nativeEvent, obsidianFile);
+                dragManager.onDragStart(e.nativeEvent, dragData);
+            }
+        } catch (err) {
+            console.warn('Obsidian dragManager error:', err);
+        }
+    }
 };
 
 // --> AuxClick (Mouse Wheel Button Action)
@@ -327,12 +423,67 @@ export const triggerContextMenu = (params: {
     ozPinnedFiles: OZFile[];
     setOzPinnedFiles: (list: OZFile[]) => void;
     plugin: FileTreeAlternativePlugin;
+    selectedFiles?: string[];
+    setSelectedFiles?: (list: string[]) => void;
+    onEnterSelectionMode?: () => void;
 }) => {
-    let { file, e, ozPinnedFiles, setOzPinnedFiles, plugin } = params;
+    let { file, e, ozPinnedFiles, setOzPinnedFiles, plugin, selectedFiles, setSelectedFiles, onEnterSelectionMode } = params;
     const fileMenu = new Menu();
     let fileToTrigger = plugin.app.vault.getAbstractFileByPath(file.path);
 
     if (!fileToTrigger) return;
+
+    const isMultiSelect = selectedFiles && selectedFiles.length > 1 && selectedFiles.includes(file.path);
+    const targetFilePaths = isMultiSelect ? selectedFiles : [file.path];
+
+    if (isMultiSelect) {
+        // Multi-file Move
+        fileMenu.addItem((menuItem) => {
+            menuItem.setTitle(`Move ${targetFilePaths.length} files to...`);
+            menuItem.setIcon('paper-plane');
+            menuItem.onClick(() => moveFiles({ plugin, filePaths: targetFilePaths }));
+        });
+
+        // Multi-file Delete
+        fileMenu.addItem((menuItem) => {
+            menuItem.setTitle(`Delete ${targetFilePaths.length} files`);
+            menuItem.setIcon('trash');
+            menuItem.onClick(() =>
+                deleteFiles({
+                    plugin,
+                    filePaths: targetFilePaths,
+                    onDeleted: () => setSelectedFiles && setSelectedFiles([]),
+                })
+            );
+        });
+
+        // Multi-file Pin / Unpin
+        fileMenu.addItem((menuItem) => {
+            menuItem.setIcon('pin');
+            const allPinned = allFilesPinned(targetFilePaths, ozPinnedFiles);
+            menuItem.setTitle(allPinned ? `Unpin ${targetFilePaths.length} files` : `Pin ${targetFilePaths.length} files`);
+            menuItem.onClick(() => togglePinFiles({ plugin, filePaths: targetFilePaths, ozPinnedFiles, setOzPinnedFiles }));
+        });
+
+        // Trigger file-menu event & show menu
+        plugin.app.workspace.trigger('file-menu', fileMenu, fileToTrigger, 'file-explorer');
+        if (isMouseEvent(e)) {
+            fileMenu.showAtPosition({ x: e.pageX, y: e.pageY });
+        } else {
+            // @ts-ignore
+            fileMenu.showAtPosition({ x: e.nativeEvent.locationX, y: e.nativeEvent.locationY });
+        }
+        return false;
+    }
+
+    // Select Item - starts selection mode, the touch friendly way to select multiple files
+    if (onEnterSelectionMode) {
+        fileMenu.addItem((menuItem) => {
+            menuItem.setTitle('Select');
+            menuItem.setIcon('check-square');
+            menuItem.onClick(() => onEnterSelectionMode());
+        });
+    }
 
     // Pin - Unpin Item
     fileMenu.addItem((menuItem) => {
@@ -408,9 +559,12 @@ export const triggerContextMenu = (params: {
         menuItem.setTitle('Make a copy');
         menuItem.setIcon('documents');
         menuItem.onClick((ev: MouseEvent) => {
-            const fileToCopy = plugin.app.vault.getFileByPath(file.path);
-            if (fileToCopy) {
-                plugin.app.vault.copy(fileToCopy, `${file.parent.path}/${file.basename} 1.${file.extension}`);
+            let fileToCopy = plugin.app.vault.getAbstractFileByPath(file.path);
+            if (fileToCopy && fileToCopy instanceof TFile) {
+                const isRoot = file.parent.path === '/' || file.parent.path === '';
+                const targetPath = normalizePath(isRoot ? `${file.basename} 1.${file.extension}` : `${file.parent.path}/${file.basename} 1.${file.extension}`);
+                plugin.app.vault.copy(fileToCopy, targetPath);
+
             }
         });
     });

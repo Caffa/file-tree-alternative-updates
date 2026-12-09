@@ -1,5 +1,6 @@
-import { TAbstractFile, TFile, TFolder, Notice } from 'obsidian';
+import { TAbstractFile, TFile, TFolder, Notice, normalizePath } from 'obsidian';
 import React, { useEffect, useRef, useMemo } from 'react';
+
 import { FileComponent } from 'components/FileView/FileComponent';
 import { MainFolder } from 'components/FolderView/MainFolder';
 import { SingleViewVertical, SingleViewHorizontal } from 'components/MainView/SingleView';
@@ -493,6 +494,22 @@ export default function MainTreeComponent(props: MainTreeComponentProps) {
                     });
                 }
                 let currentFileList: OZFile[] = usePluginStore.getState().ozFileList;
+                // Path checks with normalization (file.parent can be null when file is deleted)
+                const isRootActive = currentActiveFolderPath === '' || currentActiveFolderPath === '/';
+                const normActiveFolder = isRootActive ? '' : normalizePath(currentActiveFolderPath);
+                const normFileParent = file.parent ? normalizePath(file.parent.path) : '';
+
+                const isDirectParent = file.parent
+                    ? normActiveFolder === ''
+                        ? file.parent.isRoot()
+                        : normFileParent === normActiveFolder
+                    : false;
+                const isUnderActiveFolder =
+                    isDirectParent ||
+                    (plugin.settings.showFilesFromSubFolders &&
+                        Boolean(file.parent) &&
+                        (normActiveFolder === '' || normFileParent.startsWith(normActiveFolder + '/')));
+
                 // Evaluate changes
                 if (changeType === 'rename' || changeType === 'modify' || changeType === 'delete') {
                     // If the file is modified but sorting is not last-update to not component update unnecessarily, return
@@ -504,13 +521,9 @@ export default function MainTreeComponent(props: MainTreeComponentProps) {
                         }
                     }
                     // If the file renamed or deleted or modified is in the current view, it will be updated
-                    let parentFolderPath = file.path.substring(0, file.path.lastIndexOf('/'));
                     let fileInCurrentView = currentFileList.some((f) => {
                         return changeType === 'rename' ? f.path === oldPathBeforeRename : f.path === file.path;
                     });
-                    let fileInCurrentFolder =
-                        currentActiveFolderPath === parentFolderPath ||
-                        (plugin.settings.showFilesFromSubFolders && parentFolderPath.startsWith(currentActiveFolderPath));
                     if (fileInCurrentView) {
                         if (changeType === 'delete') {
                             setOzFileList(
@@ -518,49 +531,38 @@ export default function MainTreeComponent(props: MainTreeComponentProps) {
                                     return f.path !== file.path;
                                 })
                             );
-                        } else if (changeType === 'rename') {
-                            // Rename stays synchronous — the active-file fixup below must run now
-                            // Fix for Root Folder Path
-                            if (currentActiveFolderPath === '/') currentActiveFolderPath = '';
-                            // Set the file list
-                            setOzFileList([
-                                ...currentFileList.filter((f) => {
-                                    return f.path !== oldPathBeforeRename;
-                                }),
-                                // Include any file that roles up to the current active folder, not only the direct ones
-                                ...(file.parent?.path?.startsWith?.(currentActiveFolderPath) ?? false ? [FileTreeUtils.TFile2OZFile(file)] : []),
-                            ]);
-                            // If active file is renamed, change the active file
-                            let currentActiveOZFile: OZFile | null = usePluginStore.getState().activeOZFile;
-                            if (currentActiveOZFile && currentActiveOZFile.path === oldPathBeforeRename) {
-                                setActiveOzFile(FileTreeUtils.TFile2OZFile(file));
+                        } else if (
+                            changeType === 'rename' ||
+                            (changeType === 'modify' && (sortFilesBy === 'last-update' || sortFilesBy === 'file-size'))
+                        ) {
+                            const withoutOld = currentFileList.filter((f) => (changeType === 'rename' ? f.path !== oldPathBeforeRename : f.path !== file.path));
+                            const updatedList = isUnderActiveFolder ? [...withoutOld, FileTreeUtils.TFile2OZFile(file)] : withoutOld;
+                            setOzFileList(updatedList);
+                            if (changeType === 'rename') {
+                                // If active file is renamed, change the active file
+                                let currentActiveOZFile: OZFile | null = usePluginStore.getState().activeOZFile;
+                                if (currentActiveOZFile && currentActiveOZFile.path === oldPathBeforeRename) {
+                                    setActiveOzFile(FileTreeUtils.TFile2OZFile(file));
+                                }
+                            } else if (changeType === 'modify' && (sortFilesBy === 'last-update' || sortFilesBy === 'file-size')) {
+                                // Modify is debounced: queue the path, patch the list after a quiet second
+                                pendingModifiedPathsRef.current.add(file.path);
+                                flushModifiedFiles();
                             }
-                        } else if (changeType === 'modify' && (sortFilesBy === 'last-update' || sortFilesBy === 'file-size')) {
-                            // Modify is debounced: queue the path, patch the list after a quiet second
-                            pendingModifiedPathsRef.current.add(file.path);
-                            flushModifiedFiles();
                         }
                     }
-                    // File is no in current view but parent folder is and should be included
-                    else if (fileInCurrentFolder && !fileInCurrentView) {
+                    // File is not in current view but moved under active folder and should be included
+                    else if (isUnderActiveFolder && !fileInCurrentView) {
                         // C2: while a chunked mobile build is in flight, currentFileList
-                        // is a partial slice, so fileInCurrentView is a false negative —
-                        // appending here would materialize a ghost row (e.g. re-adding a
-                        // just-deleted file) for one paint. The in-flight rebuild owns
-                        // the list state; let it land the correct rows.
+                        // is a partial slice; avoid ghost rows.
                         if (!FileTreeUtils.isChunkedFileListBuildActive()) {
                             setOzFileList([...currentFileList, FileTreeUtils.TFile2OZFile(file)]);
                         }
                     }
                 } else if (changeType === 'create') {
-                    // Use startsWith instead of regex — faster and avoids regex-special-char bugs in folder names
-                    let fileIsCreatedUnderActiveFolder =
-                        currentActiveFolderPath === '/' || file.path.startsWith(currentActiveFolderPath + '/');
-                    if (fileIsCreatedUnderActiveFolder) {
-                        // If file is not already in the list, add into view.
-                        // C2: same partial-slice caveat — during an active chunked build
-                        // the append no-ops; the restarted build's snapshot already
-                        // contains the new file and a later slice will land it.
+                    if (isUnderActiveFolder) {
+                        // If file is not already in the list, add into view
+                        // C2: append no-ops during active chunked build
                         if (!currentFileList.some((f) => f.path === file.path) && !FileTreeUtils.isChunkedFileListBuildActive()) {
                             setOzFileList([...currentFileList, FileTreeUtils.TFile2OZFile(file)]);
                         }

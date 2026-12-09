@@ -1,5 +1,5 @@
 import FileTreeAlternativePlugin from 'main';
-import { TFile, TFolder, App, normalizePath, Notice, getFrontMatterInfo } from 'obsidian';
+import { TFile, TFolder, App, normalizePath, Notice, getFrontMatterInfo, Platform } from 'obsidian';
 import { eventTypes, OZFile } from 'utils/types';
 import { eventBus } from 'utils/eventBus';
 
@@ -16,8 +16,20 @@ export const openFile = (props: { file: { path: string }; app: App; newLeaf: boo
         targetLeaf.openFile(fileToOpen, { eState: { focus: true } }).catch((e: any) => {
             console.warn('File Tree Alternative: openFile failed', e);
         });
+        closeSidebarOnPhone(app);
     } catch (e) {
         console.warn('File Tree Alternative: openFile failed', e);
+    }
+};
+
+// On phones the sidebar is a drawer covering the note, close it like the core file explorer does
+export const closeSidebarOnPhone = (app: App) => {
+    if (!Platform.isPhone) return;
+    const { leftSplit, rightSplit } = app.workspace;
+    for (const treeLeaf of app.workspace.getLeavesOfType('file-tree-view')) {
+        const root = treeLeaf.getRoot();
+        if (root === leftSplit) leftSplit.collapse();
+        else if (root === rightSplit) rightSplit.collapse();
     }
 };
 
