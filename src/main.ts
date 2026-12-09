@@ -431,6 +431,7 @@ export default class FileTreeAlternativePlugin extends Plugin {
     onDelete = (file: TAbstractFile) => {
         try {
             invalidateOZFileCache(file.path);
+            PreviewCache.removePreview(file.path);
             this.triggerVaultChangeEvent(file, 'delete', '');
             this.updateRecentFolderOnVaultEvent(file, 'delete');
         } catch (e) {
@@ -448,6 +449,8 @@ export default class FileTreeAlternativePlugin extends Plugin {
     onRename = (file: TAbstractFile, oldPath: string) => {
         try {
             invalidateOZFileCache(oldPath);
+            PreviewCache.removePreview(file.path);
+            PreviewCache.removePreview(oldPath);
             this.triggerVaultChangeEvent(file, 'rename', oldPath);
             this.updateRecentFolderOnVaultEvent(file, 'rename', oldPath);
         } catch (e) {

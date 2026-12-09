@@ -155,6 +155,9 @@ export class FileTreeAlternativePluginSettingsTab extends PluginSettingTab {
                 this.plugin.breadcrumbRemoveEventListener();
             }
         }
+        if (key === 'fileListStyle') {
+            this.display();
+        }
     }
 
     /** @deprecated Use getSettingDefinitions() instead (Obsidian 1.13.0+) */
@@ -168,6 +171,7 @@ export class FileTreeAlternativePluginSettingsTab extends PluginSettingTab {
             if (group.heading) containerEl.createEl('h2', { text: group.heading });
             for (const item of group.items || []) {
                 const itemDef = item as any;
+                if (typeof itemDef.condition === 'function' && !itemDef.condition()) continue;
                 if (itemDef.control) {
                     // Declarative control: render manually using Setting
                     const setting = new Setting(containerEl);
@@ -471,6 +475,63 @@ export class FileTreeAlternativePluginSettingsTab extends PluginSettingTab {
                             key: 'filePreviewOnHover' as const,
                         },
                     },
+                    {
+                        name: 'File List Style',
+                        desc: 'Compact shows only file names. Preview also shows the first lines of each note, the date, tags and the first image.',
+                        control: {
+                            type: 'dropdown' as const,
+                            key: 'fileListStyle' as const,
+                            options: { compact: 'Compact', preview: 'Preview' },
+                        },
+                    },
+                    {
+                        name: 'Preview Lines',
+                        desc: 'Number of text lines shown under each note name',
+                        condition: () => this.plugin.settings.fileListStyle === 'preview',
+                        control: {
+                            type: 'dropdown' as const,
+                            key: 'previewLines' as const,
+                            options: { 1: '1', 2: '2', 3: '3' },
+                        },
+                    } as any,
+                    {
+                        name: 'Preview Thumbnails',
+                        desc: 'Show the first embedded image of a note (or the image file itself) as a thumbnail',
+                        condition: () => this.plugin.settings.fileListStyle === 'preview',
+                        control: {
+                            type: 'toggle' as const,
+                            key: 'previewShowThumbnail' as const,
+                        },
+                    } as any,
+                    {
+                        name: 'Preview Tags',
+                        desc: 'Show the tags of a note next to its date',
+                        condition: () => this.plugin.settings.fileListStyle === 'preview',
+                        control: {
+                            type: 'toggle' as const,
+                            key: 'previewShowTags' as const,
+                        },
+                    } as any,
+                    {
+                        name: 'Preview Aliases',
+                        desc: 'Show the aliases of a note next to its date',
+                        condition: () => this.plugin.settings.fileListStyle === 'preview',
+                        control: {
+                            type: 'toggle' as const,
+                            key: 'previewShowAliases' as const,
+                        },
+                    } as any,
+                    {
+                        name: 'Preview Property',
+                        desc: 'Name of a frontmatter (YAML) property to show next to the date, e.g. "status" or "author". Leave empty to show none.',
+                        condition: () => this.plugin.settings.fileListStyle === 'preview',
+                        control: {
+                            type: 'textarea' as const,
+                            key: 'previewPropertyKey' as const,
+                            rows: 1,
+                            placeholder: 'status',
+                        },
+                    } as any,
                     {
                         name: 'Fixed Buttons and Header in File Pane',
                         desc: 'Turn on if you want buttons and header to be not scrolled within the file list.',
