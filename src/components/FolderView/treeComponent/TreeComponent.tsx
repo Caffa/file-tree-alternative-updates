@@ -154,7 +154,7 @@ export default function Tree(props: TreeProps) {
     const dragCounter = useRef(0);
 
     const handleNativeDrop = useCallback(
-        (e: React.DragEvent<HTMLDivElement>) => {
+        async (e: React.DragEvent<HTMLDivElement>) => {
             e.preventDefault();
             e.stopPropagation();
             dragCounter.current = 0;
@@ -163,27 +163,80 @@ export default function Tree(props: TreeProps) {
             // 1) Handle internal Obsidian drag (JSON data — file/folder moves)
             const jsonData = e.dataTransfer.getData('application/json');
             if (jsonData !== '') {
-                let dataJson = JSON.parse(jsonData);
-                if (dataJson['filePath']) {
-                    const filePath = dataJson.filePath;
-                    let file = props.plugin.app.vault.getAbstractFileByPath(filePath);
-                    if (file) {
-                        props.plugin.app.vault.rename(file, `${props.folder.path}/${file.name}`);
-                    } else {
-                        new Notice('Couldnt find the file');
-                    }
-                } else if (dataJson['folderPath']) {
-                    const folderPath = dataJson.folderPath;
-                    let folder = props.plugin.app.vault.getAbstractFileByPath(folderPath);
-                    if (folder) {
-                        if (!props.folder.path.startsWith(folder.path)) {
-                            props.plugin.app.vault.rename(folder, `${props.folder.path}/${folder.name}`);
-                        } else {
-                            new Notice('You cant move folder under its child');
+                try {
+                    const dataJson = JSON.parse(jsonData);
+                    const filePaths: string[] = dataJson['filePaths']
+                        ? dataJson['filePaths']
+                        : dataJson['filePath']
+                            ? [dataJson['filePath']]
+                            : [];
+
+                    // File Drop (supports single or multi)
+                    if (filePaths.length > 0) {
+                        let successCount = 0;
+                        for (const filePath of filePaths) {
+                            const file = props.plugin.app.vault.getAbstractFileByPath(filePath);
+                            if (file) {
+                                const targetPath = normalizePath(
+                                    props.folder.isRoot() ? file.name : `${props.folder.path}/${file.name}`
+                                );
+                                if (file.path === targetPath) {
+                                    continue;
+                                }
+                                if (props.plugin.app.vault.getAbstractFileByPath(targetPath)) {
+                                    new Notice(`File "${file.name}" already exists in the destination folder`);
+                                    continue;
+                                }
+                                try {
+                                    await props.plugin.app.fileManager.renameFile(file, targetPath);
+                                    successCount++;
+                                } catch (err: any) {
+                                    console.error('Failed to move file', err);
+                                    new Notice(`Failed to move file "${file.name}": ${err?.message || err}`);
+                                }
+                            } else {
+                                new Notice(`Could not find file: ${filePath}`);
+                            }
                         }
-                    } else {
-                        new Notice('Couldnt find the folder');
+                        if (successCount > 1) {
+                            new Notice(
+                                `Moved ${successCount} files to ${props.folder.isRoot() ? 'root' : props.folder.name}`
+                            );
+                        }
                     }
+                    // Folder Drop
+                    else if (dataJson['folderPath']) {
+                        const folderPath = dataJson.folderPath;
+                        const folder = props.plugin.app.vault.getAbstractFileByPath(folderPath);
+                        if (folder && folder instanceof TFolder) {
+                            const isSelfOrChild =
+                                props.folder.path === folder.path ||
+                                props.folder.path.startsWith(folder.path + '/');
+                            if (isSelfOrChild) {
+                                new Notice("You can't move a folder under itself or its child");
+                            } else {
+                                const targetPath = normalizePath(
+                                    props.folder.isRoot() ? folder.name : `${props.folder.path}/${folder.name}`
+                                );
+                                if (folder.path === targetPath) {
+                                    // Dropped into parent where it already is
+                                } else if (props.plugin.app.vault.getAbstractFileByPath(targetPath)) {
+                                    new Notice(`Folder "${folder.name}" already exists in the destination folder`);
+                                } else {
+                                    try {
+                                        await props.plugin.app.fileManager.renameFile(folder, targetPath);
+                                    } catch (err: any) {
+                                        console.error('Failed to move folder', err);
+                                        new Notice(`Failed to move folder "${folder.name}": ${err?.message || err}`);
+                                    }
+                                }
+                            }
+                        } else {
+                            new Notice('Could not find the folder');
+                        }
+                    }
+                } catch (err) {
+                    console.error('Error parsing drag and drop data', err);
                 }
                 e.dataTransfer.clearData();
                 return;
@@ -192,15 +245,25 @@ export default function Tree(props: TreeProps) {
             // 2) Handle external file drops (File objects from OS)
             const files = Array.from(e.dataTransfer?.files || []);
             if (files.length > 0) {
-                files.map(async (file) => {
-                    file.arrayBuffer().then((arrayBuffer) => {
-                        props.plugin.app.vault.adapter.writeBinary(props.folder.path + '/' + file.name, arrayBuffer);
-                    });
-                });
+                await Promise.all(
+                    files.map(async (file) => {
+                        try {
+                            const arrayBuffer = await file.arrayBuffer();
+                            const targetPath = normalizePath(
+                                props.folder.isRoot() ? file.name : `${props.folder.path}/${file.name}`
+                            );
+                            await props.plugin.app.vault.adapter.writeBinary(targetPath, arrayBuffer);
+                        } catch (err: any) {
+                            console.error('Failed to write dropped file', err);
+                            new Notice(`Failed to write file "${file.name}": ${err?.message || err}`);
+                        }
+                    })
+                );
             }
         },
-        [props.folder.path, props.plugin.app.vault]
+        [props.folder.path, props.folder.name, props.folder.isRoot, props.plugin]
     );
+
 
     // Consolidated dragEnter for the oz-folder-element
     const handleFolderDragEnter = useCallback((e: React.DragEvent) => {
