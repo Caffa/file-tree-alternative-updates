@@ -11,7 +11,7 @@ Branch: `merge/upstream-2-6-4` (not `main`). Upstream HEAD `e5a11c3` (v2.6.4 rel
 5. `1a544b2` FEAT: adopt upstream multiselect with path-keyed Zustand selection state
 6. (this commit) DOCS: add upstream v2.6.4 merge notes
 
-Typecheck baseline preserved: `npx tsc --noEmit` reports exactly 12 errors (4 `settings.ts` TS7053 + 8 `treeVisible` Property-does-not-exist, all pre-existing). Production build exits 0.
+Typecheck gate (post review fixes F1-F8): `npx tsc --noEmit` reports 0 errors (4 `settings.ts` TS7053 + 8 `treeVisible` resolved). Production build exits 0.
 
 ## Taken (adopted as-is / cleanly merged)
 
@@ -31,6 +31,11 @@ Typecheck baseline preserved: `npx tsc --noEmit` reports exactly 12 errors (4 `s
 - Multiselect state: migrated from upstream's Recoil `selectedFiles` atom to the fork's Zustand `pluginStore.ts` slice (`selectedFiles` + `setSelectedFiles` + `selectionMode` + `setSelectionMode`), path-keyed so it survives virtual row recycling. `setOzPinnedFiles` (pinned-file bulk action in `SelectionActionBar`) ported honestly per upstream.
 - NavFile multiselect behaviors: selection-aware `handleFileClick` (Ctrl/Cmd toggle, Shift range, plain open), `selectedFiles` passed into `dragStarted`, `triggerContextMenu` forwards `selectedFiles`/`setSelectedFiles`/`onEnterSelectionMode`; checkbox rendered in both compact and preview row modes.
 - COMBINE NavFile unit left as documented: fork's memoized `NavFileProps {recentRank,isPinned,subfolderIndex}` already implements the perf unit, so no code change; noted here instead of a commit.
+
+- Drop hardening (F4): folder-tree drop now handles `filePaths` (multi) and legacy `filePath`, uses normalizePath + `fileManager.renameFile` with try/catch + existence checks, applies isSelfOrChild guard (root-safe; folder-onto-root works, only invalid nesting rejected), and root-safe external binary drops.
+- Mobile touch-friendly toggle (F3): toggle surfaced in the declarative settings item definitions; body-class wiring in main.ts.
+- listStateRef deviation: selection state is read at event time via `usePluginStore.getState().selectedFiles` instead of upstream's `listStateRef` (see merge-plan).
+- Preview row-height note: preview rows use dynamic measured height via TanStack `measureElement` (no fixed row height / no `LazyLoad` placeholder height).
 
 ## Parked
 
@@ -55,7 +60,7 @@ Typecheck baseline preserved: `npx tsc --noEmit` reports exactly 12 errors (4 `s
 
 ## Verification at close
 
-- `npx tsc --noEmit` → 12 errors (baseline), build exit 0.
+- `npx tsc --noEmit` → 0 errors, build exit 0.
 - `git grep` conflict markers: none.
 - No Recoil library imports (only local `recoil/pluginStore.ts` Zustand path).
 - Recency code intact: `recentFileRanks`/`recentFileClass` present (count 4).
