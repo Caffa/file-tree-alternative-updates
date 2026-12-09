@@ -748,8 +748,6 @@ const NavFile = React.memo((props: NavFileProps) => {
         return { '--oz-fta-subfolder-tint': `var(--oz-fta-subfolder-color-${subfolderIndex})` } as React.CSSProperties;
     }, [subfolderIndex, plugin.settings.subfolderIndicatorStyle]);
 
-
-
     const titleElement = (
         <div className="oz-nav-file-title" data-path={file.path}>
             <div className="oz-nav-file-title-content">

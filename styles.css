@@ -334,11 +334,6 @@ div.oz-nav-file.is-selected div.oz-nav-file-title-content {
     font-weight: bold;
 }
 
-/* react-lazy-load keeps the placeholder height on the row even after it loaded,
-   which leaves empty space under short notes (e.g. only frontmatter or an image) */
-.oz-file-tree-files .LazyLoad.is-visible {
-    height: auto !important;
-}
 
 /* Preview File List Style */
 
