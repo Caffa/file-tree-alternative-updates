@@ -629,6 +629,7 @@ export const getBookmarkTitle = (title: string, app: App): BookmarksPluginItem =
  * This is O(k) where k = number of folders in the map, NOT O(n×d) full vault scan.
  *
  * - recentModifiedFolders: top N folders by mtime (excluding root and active folder)
+ * - Ties on mtime (ancestor propagation) prefer the deepest folder, so leaf folders win primary over ancestors.
  * - recentFolderDepth: ancestor trail with depth values for CSS gradient
  * - folderTrailIndex: maps every folder (primary + ancestors) to a trail index (0, 1, 2, etc.) for color coding
  *
@@ -660,7 +661,15 @@ export function deriveRecentFolders(
     const sortedFolders = Array.from(folderMtimes.entries())
         .filter(([folderPath]) => folderPath !== '/' && folderPath !== '')
         .filter(([folderPath]) => folderPath !== activeFolderPath)
-        .sort((a, b) => b[1] - a[1])
+        .sort((a, b) => {
+            // Newest mtime first; on propagated-equal mtimes the DEEPEST path wins
+            // (the leaf folder is where the edit happened — ancestors then fall back
+            // to the trail gradient instead of stealing primary slots).
+            const byTime = b[1] - a[1];
+            if (byTime !== 0) return byTime;
+            const depth = (p: string) => p.split('/').filter(Boolean).length;
+            return depth(b[0]) - depth(a[0]);
+        })
         .slice(0, count);
 
     // Build recentFolders map and compute ancestor trail with depth and trail index
