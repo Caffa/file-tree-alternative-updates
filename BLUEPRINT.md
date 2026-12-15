@@ -15,19 +15,27 @@ Regenerate an icon with: ./scripts/generate-blueprint-icons.sh --slug <slug> --f
 title: File Tree Alternative Updates
 one_liner: Obsidian plugin (maintained fork of ozntel/file-tree-alternative) that splits the file explorer into separate folder and file views; this fork keeps bug fixes and mobile improvements coming.
 status: active
-updated: 2026-12-05
+updated: 2026-12-16
 discord_channel: https://discord.com/channels/1486966847810043924/1514919357652926527
 ---
 
 ## Where it stands
 
 - Active maintenance fork of the file-tree-alternative Obsidian plugin (separate folder/file views), focused on bug fixes and iOS mobile behavior.
-- Mobile performance work landed: chunked startup folder counts, chunked OZFile conversion, vault-scoped localStorage caches, and a single tuning gate for list/persist/overscan timers.
-- Mobile duplicate-pane bug fixed via broad leaf detection, serialized pane opening, and hardened dedup.
-- Recent UX fixes: the folder tree keeps its scroll position across folder/file view switches (src/utils/folderScrollMemory.ts, WeakMap keyed per pane), and newly created empty folders now sort to the top under `sortFoldersBy: 'last-update'` (applyRecentFolderEvent stamps Date.now() on folder create and propagates the max up the ancestor chain).
-- Every code change is built and deployed to the Novel-Writing and ZettelPublish vaults via sendToNovelVault.sh.
+- Fork carries version 2.6.99, deliberately above any upstream release: Obsidian's community update check silently replaced the deployed vault copy with official upstream v2.6.5 (both share plugin id "file-tree-alternative" and the fork's 2.6.4 was lower), wiping fork features like the folder "Recently Modified" sort. Convention: bump the fork version again before merging any upstream release past 2.6.98; a distinct plugin id remains the user-approved future fix if the collision recurs.
+- Mobile performance work landed: chunked startup folder counts, chunked OZFile conversion, vault-scoped localStorage caches, a single tuning gate for list/persist/overscan timers, plus the duplicate-pane fix (broad leaf detection, serialized pane opening, hardened dedup).
+- Folder tree keeps its scroll position across folder/file view switches (src/utils/folderScrollMemory.ts), and newly created empty folders sort to the top under `sortFoldersBy: 'last-update'` (applyRecentFolderEvent stamps Date.now() on folder create and propagates the max up the ancestor chain).
+- Every code change is built and deployed to all four vault targets (Novel-Writing, ZettelPublish, Journal, TestPlugin) via sendToNovelVault.sh.
 
 ## Log
+
+### 2026-12-16 — Fork version bumped to 2.6.99 after upstream overwrote the vault install
+
+Investigated "Recently Modified" missing on mobile and confirmed it was not a code bug: Obsidian's community-plugin update check silently replaced the deployed fork copy in the Novel-Writing vault with official upstream v2.6.5 on 2026-12-15 (both share plugin id "file-tree-alternative" and the fork's manifest said 2.6.4, so fork features like the folder "Recently Modified" sort vanished from the build). Fixed by bumping the fork to 2.6.99 in manifest/package.json/versions.json — always above upstream's latest release, so repeat the bump before merging any upstream version past 2.6.98 — then rebuilt and redeployed to all four vaults and verified the fork author, "Recently Modified" sort, and recentFolderMtimes are back with data.json preserved. Commits a3547fc (FIX) and ec7c376 (DOCS: postmortem note in Map-Of-Project.md) pushed to origin; analytic review PASS.
+
+Next: consider the user-approved distinct plugin id migration if Obsidian overwrites the fork again.
+
+https://discord.com/channels/1486966847810043924/1582456161930838076
 
 ### 2026-12-05 — New folders sort to top by last-update
 
