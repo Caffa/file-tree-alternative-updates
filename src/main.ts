@@ -201,9 +201,9 @@ export default class FileTreeAlternativePlugin extends Plugin {
 
         // Expose a small public API for inter-plugin integration.
         // Other plugins (e.g. Current Folder Notes) can call
-        //   window['file-tree-alternative'].revealFolder(path)
-        //   window['file-tree-alternative'].openView()
-        (window as any)['file-tree-alternative'] = {
+        //   window['file-tree-alternative-fork'].revealFolder(path)
+        //   window['file-tree-alternative-fork'].openView()
+        (window as any)['file-tree-alternative-fork'] = {
             revealFolder: (folderPath: string) => {
                 const folder = this.app.vault.getAbstractFileByPath(folderPath);
                 if (folder && folder instanceof TFolder) {
@@ -223,7 +223,7 @@ export default class FileTreeAlternativePlugin extends Plugin {
         this.detachFileTreeLeafs();
         this.bookmarksRemoveEventListener();
         this.breadcrumbRemoveEventListener();
-        delete (window as any)['file-tree-alternative'];
+        delete (window as any)['file-tree-alternative-fork'];
         // Drain queued recent-folder events into the map so they survive in the cache.
         this.drainRecentFolderUpdateQueue();
         if (this.recentFolderUpdateTimer) clearTimeout(this.recentFolderUpdateTimer);
