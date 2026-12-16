@@ -1,6 +1,6 @@
 {
-    "id": "file-tree-alternative",
-    "name": "File Tree Alternative",
+    "id": "file-tree-alternative-fork",
+    "name": "File Tree Alternative (Fork)",
     "version": "2.6.99",
     "minAppVersion": "1.7.2",
     "description": "Alternative file tree view (Pamela's fork) — adds native breadcrumb folder-click interception and inter-plugin API.",
