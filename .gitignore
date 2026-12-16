@@ -10,7 +10,7 @@ yarn.lock
 main.js
 *.js.map
 dist/*
-file-tree-alternative/
+file-tree-alternative-fork/
 
 # obsidian
 data.json
