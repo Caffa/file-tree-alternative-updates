@@ -6,7 +6,7 @@ import { VaultChange, eventTypes } from 'utils/types';
 import { eventBus } from 'utils/eventBus';
 import { getBookmarkTitle, deriveRecentFolders, MOBILE_TUNING, loadScoped, saveScoped, removeScoped, isTreeHidden, invalidateOZFileCache, clearOZFileCache, getFolderNoteCountMap, debounce } from 'utils/Utils';
 import { getFileTreeLeaves } from './utils/leafGuards';
-import { seedFolderMtimesFromFiles, propagateMtimeUp, recomputeFolderChainForDelete, remapFolderMtimesForRename } from 'utils/folderMtimes';
+import { seedFolderMtimesFromFiles, propagateMtimeUp, recomputeFolderChainForDelete, remapFolderMtimesForRename, deleteFolderMtimeSubtree } from 'utils/folderMtimes';
 import { usePluginStore } from './recoil/pluginStore';
 import * as PreviewCache from 'utils/previewCache';
 
@@ -630,15 +630,15 @@ export default class FileTreeAlternativePlugin extends Plugin {
         }
     };
 
+    /** The folder mtime map feeds both the recent-folder highlight and the 'last-update' sort. */
+    needsRecentFolderMap = () => this.settings.highlightRecentFolders || this.settings.sortFoldersBy === 'last-update';
+
     /**
      * Incremental update: O(d) per event instead of O(n×d) full scan.
      * On modify/create: update file.parent.path and all ancestors with file.stat.mtime
      * On delete: recompute parent folder's max mtime from remaining children, propagate up
      * On rename: delete old path entries + create new path entries
      */
-    /** The folder mtime map feeds both the recent-folder highlight and the 'last-update' sort. */
-    needsRecentFolderMap = () => this.settings.highlightRecentFolders || this.settings.sortFoldersBy === 'last-update';
-
     updateRecentFolderOnVaultEvent = (file: TAbstractFile, eventType: 'create' | 'delete' | 'modify' | 'rename', oldPath?: string) => {
         if (!this.needsRecentFolderMap()) {
             this.clearRecentFolders();
@@ -668,17 +668,20 @@ export default class FileTreeAlternativePlugin extends Plugin {
     /**
      * Pure map mutation — updates the folderMtimes map in-place for a single vault event.
      * Does NOT call deriveRecentFolders, does NOT update store, does NOT persist.
+     * `eventPath` is the path frozen at enqueue time: event-time path semantics (Obsidian mutates
+     * file.path in place, so at drain time it only reflects the latest state). Live-tree reads
+     * (getAbstractFileByPath, file.parent) stay live-based as before.
      */
-    private applyRecentFolderEvent = (folderMtimes: Map<string, number>, file: TAbstractFile, eventType: 'create' | 'delete' | 'modify' | 'rename', oldPath?: string) => {
+    private applyRecentFolderEvent = (folderMtimes: Map<string, number>, file: TAbstractFile, eventType: 'create' | 'delete' | 'modify' | 'rename', oldPath: string | undefined, eventPath: string) => {
         if (eventType === 'modify' || eventType === 'create') {
             if (file instanceof TFile) {
                 const mtime = file.stat?.mtime ?? 0;
                 if (file.parent) propagateMtimeUp(folderMtimes, file.parent.path, mtime);
             } else if (file instanceof TFolder) {
                 if (eventType === 'create') {
-                    folderMtimes.set(file.path, Date.now());
+                    folderMtimes.set(eventPath, Date.now());
                 }
-                const mtime = folderMtimes.get(file.path);
+                const mtime = folderMtimes.get(eventPath);
                 if (mtime !== undefined && file.parent) {
                     propagateMtimeUp(folderMtimes, file.parent.path, mtime);
                 }
@@ -687,24 +690,25 @@ export default class FileTreeAlternativePlugin extends Plugin {
             if (file instanceof TFile && file.parent) {
                 this.recomputeFolderMtime(folderMtimes, file.parent);
             } else if (file instanceof TFolder) {
-                folderMtimes.delete(file.path);
+                deleteFolderMtimeSubtree(folderMtimes, eventPath);
                 if (file.parent) {
                     recomputeFolderChainForDelete(folderMtimes, file.parent.path, this.subtreeMaxMtime);
                 }
             }
         } else if (eventType === 'rename') {
             if (file instanceof TFile && oldPath) {
-                const oldParentPath = oldPath.substring(0, oldPath.lastIndexOf('/'));
-                if (oldParentPath) {
-                    const oldFolder = this.app.vault.getAbstractFileByPath(oldParentPath);
-                    if (oldFolder instanceof TFolder) {
-                        this.recomputeFolderMtime(folderMtimes, oldFolder);
-                    }
+                let oldParentPath = oldPath.substring(0, oldPath.lastIndexOf('/'));
+                if (!oldParentPath) oldParentPath = '/';
+                const oldFolder = oldParentPath === '/'
+                    ? this.app.vault.getRoot()
+                    : this.app.vault.getAbstractFileByPath(oldParentPath);
+                if (oldFolder instanceof TFolder) {
+                    this.recomputeFolderMtime(folderMtimes, oldFolder);
                 }
                 const mtime = file.stat?.mtime ?? 0;
                 if (file.parent) propagateMtimeUp(folderMtimes, file.parent.path, mtime);
             } else if (file instanceof TFolder && oldPath) {
-                remapFolderMtimesForRename(folderMtimes, oldPath, file.path);
+                remapFolderMtimesForRename(folderMtimes, oldPath, eventPath);
                 const oldParentPath = oldPath.includes('/') ? oldPath.substring(0, oldPath.lastIndexOf('/')) : '/';
                 const newParentPath = file.parent?.path ?? '/';
                 if (oldParentPath !== newParentPath) {
@@ -807,14 +811,15 @@ export default class FileTreeAlternativePlugin extends Plugin {
         const folderMtimes = new Map(usePluginStore.getState().recentFolderMtimes);
 
         try {
-            // Process the last event for each unique file path, mutating the same map
+            // Apply events in arrival order; dedup on the path frozen at enqueue time
+            // (Obsidian mutates file.path in place, so live paths collapse distinct events)
             const seen = new Set<string>();
-            for (let i = queue.length - 1; i >= 0; i--) {
+            for (let i = 0; i < queue.length; i++) {
                 const item = queue[i];
-                const key = item.file.path + item.eventType;
+                const key = item.path + item.eventType;
                 if (seen.has(key)) continue;
                 seen.add(key);
-                this.applyRecentFolderEvent(folderMtimes, item.file, item.eventType as any, item.oldPath);
+                this.applyRecentFolderEvent(folderMtimes, item.file, item.eventType as any, item.oldPath, item.path);
             }
 
             // Single derive + store update + localStorage persist
@@ -838,11 +843,15 @@ export default class FileTreeAlternativePlugin extends Plugin {
         }
     };
 
-    /** Debounced wrapper for recent folder updates — batches rapid successive vault events. */
-    private recentFolderUpdateQueue: { file: TAbstractFile; eventType: string; oldPath?: string }[] = [];
+    /**
+     * Debounced wrapper for recent folder updates — batches rapid successive vault events.
+     * `path` snapshots file.path at enqueue time: Obsidian mutates TAbstractFile objects in
+     * place, so the live path at drain time may no longer match the event that was emitted.
+     */
+    private recentFolderUpdateQueue: { file: TAbstractFile; eventType: string; oldPath?: string; path: string }[] = [];
     private recentFolderUpdateTimer: ReturnType<typeof setTimeout> | null = null;
     private debouncedRecentFolderUpdate = (file: TAbstractFile, eventType: 'create' | 'delete' | 'modify' | 'rename', oldPath?: string) => {
-        this.recentFolderUpdateQueue.push({ file, eventType, oldPath });
+        this.recentFolderUpdateQueue.push({ file, eventType, oldPath, path: file.path });
         if (this.recentFolderUpdateTimer) clearTimeout(this.recentFolderUpdateTimer);
         this.recentFolderUpdateTimer = setTimeout(() => {
             if (isTreeHidden()) {

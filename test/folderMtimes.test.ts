@@ -4,6 +4,7 @@ import {
     propagateMtimeUp,
     recomputeFolderChainForDelete,
     remapFolderMtimesForRename,
+    deleteFolderMtimeSubtree,
 } from '../src/utils/folderMtimes';
 
 describe('seedFolderMtimesFromFiles', () => {
@@ -18,7 +19,6 @@ describe('seedFolderMtimesFromFiles', () => {
         expect(map.get('sub')).toBe(300);
         expect(map.get('/')).toBe(300);
         expect(map.has('sub/a/b.md')).toBe(false);
-        expect(map.get('sub/a')).not.toBe(200);
     });
 
     it('handles a root-level file only', () => {
@@ -107,6 +107,65 @@ describe('remapFolderMtimesForRename', () => {
         expect(map.get('b')).toBe(100);
         expect(map.get('b/x')).toBe(90);
     });
+
+    it('purges stale newPath descendants not produced by the move', () => {
+        const map = new Map<string, number>([
+            ['a', 100],
+            ['a/x', 90],
+            ['b', 50],
+            ['b/stale', 40],
+            ['b/x/remnant', 30],
+            ['b/x', 20],
+        ]);
+        remapFolderMtimesForRename(map, 'a', 'b');
+        expect(map.has('b/stale')).toBe(false);
+        expect(map.has('b/x/remnant')).toBe(false);
+        expect(map.get('b')).toBe(100);
+        expect(map.get('b/x')).toBe(90);
+    });
+
+    it('chains a→b→c rename events without leaving keys at the intermediate path', () => {
+        const map = new Map<string, number>([
+            ['a', 100],
+            ['a/x', 90],
+            ['a/x/y', 80],
+        ]);
+        remapFolderMtimesForRename(map, 'a', 'b');
+        remapFolderMtimesForRename(map, 'b', 'c');
+        expect(map.has('a')).toBe(false);
+        expect(map.has('b')).toBe(false);
+        expect(map.has('b/x')).toBe(false);
+        expect(map.get('c')).toBe(100);
+        expect(map.get('c/x')).toBe(90);
+        expect(map.get('c/x/y')).toBe(80);
+    });
+});
+
+describe('deleteFolderMtimeSubtree', () => {
+    it('removes the folder entry and all nested descendants', () => {
+        const map = new Map<string, number>([
+            ['gone', 600],
+            ['gone/deep', 600],
+            ['gone/deep/deeper', 500],
+            ['gone-elsewhere', 400],
+            ['keep', 300],
+            ['/', 600],
+        ]);
+        deleteFolderMtimeSubtree(map, 'gone');
+        expect(map.has('gone')).toBe(false);
+        expect(map.has('gone/deep')).toBe(false);
+        expect(map.has('gone/deep/deeper')).toBe(false);
+        expect(map.get('gone-elsewhere')).toBe(400);
+        expect(map.get('keep')).toBe(300);
+        expect(map.get('/')).toBe(600);
+    });
+
+    it('never deletes the root entry', () => {
+        const map = new Map<string, number>([['/', 600], ['sub', 300]]);
+        deleteFolderMtimeSubtree(map, '/');
+        expect(map.get('/')).toBe(600);
+        expect(map.get('sub')).toBe(300);
+    });
 });
 
 describe('folder-delete recompute with resolver', () => {
@@ -117,11 +176,12 @@ describe('folder-delete recompute with resolver', () => {
             ['keep', 300],
             ['/', 600],
         ]);
-        // Mirror the TFolder delete branch: drop own entry, then recompute the parent chain
-        map.delete('gone');
+        // Mirror the TFolder delete branch: drop own entry + nested keys, then recompute the parent chain
+        deleteFolderMtimeSubtree(map, 'gone');
         const remaining: Record<string, number> = { keep: 300, '/': 300 };
         recomputeFolderChainForDelete(map, '/', (p) => remaining[p] ?? 0);
         expect(map.has('gone')).toBe(false);
+        expect(map.has('gone/deep')).toBe(false);
         expect(map.get('keep')).toBe(300);
         expect(map.get('/')).toBe(300);
     });

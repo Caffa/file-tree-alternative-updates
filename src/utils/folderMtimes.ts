@@ -64,9 +64,22 @@ export function recomputeFolderChainForDelete(
     }
 }
 
+/** Delete a folder's entry and every nested descendant key ('folderPath/' prefix) from the map. */
+export function deleteFolderMtimeSubtree(map: Map<string, number>, folderPath: string): void {
+    if (!folderPath || folderPath === '/') return;
+    map.delete(folderPath);
+    const prefix = folderPath + '/';
+    for (const [key] of map) {
+        if (key.startsWith(prefix)) {
+            map.delete(key);
+        }
+    }
+}
+
 /**
  * Move oldPath and all nested keys under it to newPath, preserving stored values.
- * Deletes old keys first so a stale newPath key cannot collide with a moved entry.
+ * Deletes old keys first so a stale newPath key cannot collide with a moved entry,
+ * then purges stale newPath descendants that the move did not carry over.
  */
 export function remapFolderMtimesForRename(map: Map<string, number>, oldPath: string, newPath: string): void {
     if (!oldPath || !newPath || oldPath === '/' || newPath === '/' || oldPath === newPath) return;
@@ -85,7 +98,16 @@ export function remapFolderMtimesForRename(map: Map<string, number>, oldPath: st
             map.delete(key);
         }
     }
+    const movedKeys = new Set<string>();
     for (const [key, value] of moved) {
         map.set(key, value);
+        movedKeys.add(key);
+    }
+    // Drop crash-origin remnants under the new path that the move did not produce
+    const newPrefix = newPath + '/';
+    for (const [key] of map) {
+        if (key.startsWith(newPrefix) && !movedKeys.has(key)) {
+            map.delete(key);
+        }
     }
 }
