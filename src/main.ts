@@ -6,6 +6,7 @@ import { VaultChange, eventTypes } from 'utils/types';
 import { eventBus } from 'utils/eventBus';
 import { getBookmarkTitle, deriveRecentFolders, MOBILE_TUNING, loadScoped, saveScoped, removeScoped, isTreeHidden, invalidateOZFileCache, clearOZFileCache, getFolderNoteCountMap, debounce } from 'utils/Utils';
 import { getFileTreeLeaves } from './utils/leafGuards';
+import { seedFolderMtimesFromFiles, propagateMtimeUp, recomputeFolderChainForDelete, remapFolderMtimesForRename } from 'utils/folderMtimes';
 import { usePluginStore } from './recoil/pluginStore';
 import * as PreviewCache from 'utils/previewCache';
 
@@ -178,6 +179,8 @@ export default class FileTreeAlternativePlugin extends Plugin {
         // Registered after layout is ready: during vault load Obsidian fires 'create' for every existing file,
         // which would otherwise trigger a view update (and folder count recalculation) per file on startup
         this.app.workspace.onLayoutReady(() => {
+            // Heal delete-staleness and give cold-start truth from file stats before vault events stream in
+            setTimeout(() => this.seedRecentFolderMtimes(), 0);
             this.registerEvent(this.app.vault.on('create', this.onCreate));
             this.registerEvent(this.app.vault.on('delete', this.onDelete));
             this.registerEvent(this.app.vault.on('modify', this.onModify));
@@ -569,7 +572,7 @@ export default class FileTreeAlternativePlugin extends Plugin {
      * Does NOT scan the vault — relies on vault events to fill in.
      */
     loadRecentFoldersCache = () => {
-        if (!this.settings.highlightRecentFolders) {
+        if (!this.needsRecentFolderMap()) {
             this.clearRecentFolders();
             return;
         }
@@ -593,6 +596,31 @@ export default class FileTreeAlternativePlugin extends Plugin {
         }
     };
 
+    /**
+     * Cold-start seed: rebuild folder mtimes from live file stats so the
+     * 'last-update' sort has truth on load and stale-high delete values heal.
+     * Keeps cached values for stored folders that currently hold no files.
+     */
+    private seedRecentFolderMtimes = () => {
+        if (!this.needsRecentFolderMap()) return;
+        const scanMap = seedFolderMtimesFromFiles(
+            this.app.vault.getFiles().map((f) => ({ path: f.path, mtime: f.stat?.mtime ?? 0 }))
+        );
+        const current = usePluginStore.getState().recentFolderMtimes;
+        const merged = new Map(scanMap);
+        for (const [folderPath, mtime] of current) {
+            if (merged.has(folderPath)) continue;
+            const folderExists = folderPath === '' || folderPath === '/'
+                || this.app.vault.getAbstractFileByPath(folderPath) !== null;
+            if (folderExists) merged.set(folderPath, mtime);
+        }
+        const unchanged = merged.size === current.size
+            && Array.from(merged).every(([folderPath, mtime]) => current.get(folderPath) === mtime);
+        if (!unchanged) {
+            this.finalizeRecentFolderUpdate(merged);
+        }
+    };
+
     /** Prune entries from folderMtimes for folders that no longer exist in the vault. */
     pruneRecentFoldersCache = (folderMtimes: Map<string, number>) => {
         for (const [folderPath] of folderMtimes) {
@@ -608,8 +636,11 @@ export default class FileTreeAlternativePlugin extends Plugin {
      * On delete: recompute parent folder's max mtime from remaining children, propagate up
      * On rename: delete old path entries + create new path entries
      */
+    /** The folder mtime map feeds both the recent-folder highlight and the 'last-update' sort. */
+    needsRecentFolderMap = () => this.settings.highlightRecentFolders || this.settings.sortFoldersBy === 'last-update';
+
     updateRecentFolderOnVaultEvent = (file: TAbstractFile, eventType: 'create' | 'delete' | 'modify' | 'rename', oldPath?: string) => {
-        if (!this.settings.highlightRecentFolders) {
+        if (!this.needsRecentFolderMap()) {
             this.clearRecentFolders();
             return;
         }
@@ -642,33 +673,24 @@ export default class FileTreeAlternativePlugin extends Plugin {
         if (eventType === 'modify' || eventType === 'create') {
             if (file instanceof TFile) {
                 const mtime = file.stat?.mtime ?? 0;
-                let folder = file.parent;
-                while (folder) {
-                    const current = folderMtimes.get(folder.path);
-                    if (current === undefined || mtime > current) {
-                        folderMtimes.set(folder.path, mtime);
-                    }
-                    folder = folder.parent;
-                }
+                if (file.parent) propagateMtimeUp(folderMtimes, file.parent.path, mtime);
             } else if (file instanceof TFolder) {
                 if (eventType === 'create') {
                     folderMtimes.set(file.path, Date.now());
                 }
                 const mtime = folderMtimes.get(file.path);
-                if (mtime !== undefined) {
-                    let folder = file.parent;
-                    while (folder) {
-                        const current = folderMtimes.get(folder.path);
-                        if (current === undefined || mtime > current) {
-                            folderMtimes.set(folder.path, mtime);
-                        }
-                        folder = folder.parent;
-                    }
+                if (mtime !== undefined && file.parent) {
+                    propagateMtimeUp(folderMtimes, file.parent.path, mtime);
                 }
             }
         } else if (eventType === 'delete') {
             if (file instanceof TFile && file.parent) {
                 this.recomputeFolderMtime(folderMtimes, file.parent);
+            } else if (file instanceof TFolder) {
+                folderMtimes.delete(file.path);
+                if (file.parent) {
+                    recomputeFolderChainForDelete(folderMtimes, file.parent.path, this.subtreeMaxMtime);
+                }
             }
         } else if (eventType === 'rename') {
             if (file instanceof TFile && oldPath) {
@@ -680,13 +702,21 @@ export default class FileTreeAlternativePlugin extends Plugin {
                     }
                 }
                 const mtime = file.stat?.mtime ?? 0;
-                let folder = file.parent;
-                while (folder) {
-                    const current = folderMtimes.get(folder.path);
-                    if (current === undefined || mtime > current) {
-                        folderMtimes.set(folder.path, mtime);
+                if (file.parent) propagateMtimeUp(folderMtimes, file.parent.path, mtime);
+            } else if (file instanceof TFolder && oldPath) {
+                remapFolderMtimesForRename(folderMtimes, oldPath, file.path);
+                const oldParentPath = oldPath.includes('/') ? oldPath.substring(0, oldPath.lastIndexOf('/')) : '/';
+                const newParentPath = file.parent?.path ?? '/';
+                if (oldParentPath !== newParentPath) {
+                    const oldFolder = oldParentPath === '/'
+                        ? this.app.vault.getRoot()
+                        : this.app.vault.getAbstractFileByPath(oldParentPath);
+                    if (oldFolder instanceof TFolder) {
+                        this.recomputeFolderMtime(folderMtimes, oldFolder);
                     }
-                    folder = folder.parent;
+                    if (file.parent) {
+                        this.recomputeFolderMtime(folderMtimes, file.parent);
+                    }
                 }
             }
         }
@@ -736,46 +766,34 @@ export default class FileTreeAlternativePlugin extends Plugin {
         }
     };
 
+    /** Max mtime among a folder's direct and nested file children (0 if none). */
+    private collectMaxMtime = (folder: TFolder): number => {
+        let max = 0;
+        for (const child of folder.children ?? []) {
+            if (child instanceof TFile) {
+                if (child.stat.mtime > max) max = child.stat.mtime;
+            } else if (child instanceof TFolder) {
+                const childMax = this.collectMaxMtime(child);
+                if (childMax > max) max = childMax;
+            }
+        }
+        return max;
+    };
+
+    /** Live-vault resolver: folder path -> max mtime of files in its subtree. */
+    private subtreeMaxMtime = (folderPath: string): number => {
+        const folder = folderPath === '/' || folderPath === ''
+            ? this.app.vault.getRoot()
+            : this.app.vault.getAbstractFileByPath(folderPath);
+        return folder instanceof TFolder ? this.collectMaxMtime(folder) : 0;
+    };
+
     /**
      * Recompute a folder's max mtime by checking its remaining children's files.
-     * Propagate the change up to ancestors.
+     * Recomputes the whole ancestor chain too so stale-high entries drop after deletes.
      */
     private recomputeFolderMtime = (folderMtimes: Map<string, number>, folder: TFolder) => {
-        // Find the max mtime among this folder's direct and nested file children
-        let maxMtime = 0;
-        const collectMaxMtime = (f: TFolder): number => {
-            let max = 0;
-            for (const child of f.children ?? []) {
-                if (child instanceof TFile) {
-                    if (child.stat.mtime > max) max = child.stat.mtime;
-                } else if (child instanceof TFolder) {
-                    const childMax = collectMaxMtime(child);
-                    if (childMax > max) max = childMax;
-                }
-            }
-            return max;
-        };
-        maxMtime = collectMaxMtime(folder);
-
-        if (maxMtime === 0) {
-            folderMtimes.delete(folder.path);
-        } else {
-            folderMtimes.set(folder.path, maxMtime);
-        }
-
-        // Propagate up to ancestors
-        let parent = folder.parent;
-        while (parent) {
-            const current = folderMtimes.get(parent.path);
-            if (current === undefined || maxMtime > current) {
-                if (maxMtime > 0) {
-                    folderMtimes.set(parent.path, maxMtime);
-                }
-            }
-            // Also check if parent's max should be lowered — we'd need to recompute
-            // parent too, but for simplicity just set if higher
-            parent = parent.parent;
-        }
+        recomputeFolderChainForDelete(folderMtimes, folder.path, this.subtreeMaxMtime);
     };
 
     /** Drain the queued recent-folder events into a single store update + persist schedule. */

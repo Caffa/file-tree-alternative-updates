@@ -53,7 +53,8 @@ export function NestedFolders(props: NestedFoldersProps) {
             } else if (plugin.settings.sortFoldersBy === 'last-update') {
                 let aTime = recentFolderMtimes.get(a.folder.path) || 0;
                 let bTime = recentFolderMtimes.get(b.folder.path) || 0;
-                return bTime - aTime; // most recently modified first
+                // Most recently modified first; name tiebreak keeps no-mtime folders stable
+                return (bTime - aTime) || a.folder.name.localeCompare(b.folder.name, 'en', { numeric: true });
             }
         });
         return newTree;
