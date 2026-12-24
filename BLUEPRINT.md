@@ -15,19 +15,27 @@ Regenerate an icon with: ./scripts/generate-blueprint-icons.sh --slug <slug> --f
 title: File Tree Alternative Updates
 one_liner: Obsidian plugin (maintained fork of ozntel/file-tree-alternative) that splits the file explorer into separate folder and file views; this fork keeps bug fixes and mobile improvements coming.
 status: active
-updated: 2026-12-16
+updated: 2026-12-25
 discord_channel: https://discord.com/channels/1486966847810043924/1514919357652926527
 ---
 
 ## Where it stands
 
-- Active maintenance fork of the file-tree-alternative Obsidian plugin (separate folder/file views), focused on bug fixes and iOS mobile behavior.
-- Plugin id renamed to `file-tree-alternative-fork` (display name "File Tree Alternative (Fork)") on 2026-12-16, durably fixing the collision that let Obsidian's community update check silently replace the deployed vault copy with official upstream v2.6.5 and wipe fork features like the folder "Recently Modified" sort. All four vaults migrated with data.json carried over. Version convention unchanged: fork stays at 2.6.99, always above upstream's latest release (bump again before merging any upstream release past 2.6.98).
-- Mobile performance work landed: chunked startup folder counts, chunked OZFile conversion, vault-scoped localStorage caches, a single tuning gate for list/persist/overscan timers, plus the duplicate-pane fix (broad leaf detection, serialized pane opening, hardened dedup).
-- Folder tree keeps its scroll position across folder/file view switches (src/utils/folderScrollMemory.ts), and newly created empty folders sort to the top under `sortFoldersBy: 'last-update'` (applyRecentFolderEvent stamps Date.now() on folder create and propagates the max up the ancestor chain).
+- Active maintenance fork of the file-tree-alternative Obsidian plugin (separate folder and file views), focused on bug fixes and mobile behavior.
+- Upstream is active again (revived Oct 2026, releases 2.6.5–2.6.7, after ~2 years dormant): the live line is branch `merge/upstream-2-6-4` (main is stale and frozen), with every merge verdict and reason recorded in root UPSTREAM-STATUS.md — 2.6.7's mobile keyboard fix is ported, 2.6.6's LazyLoad perf fix is skipped (the fork's TanStack virtualizer makes it moot), and 2.6.5's Ctrl/Cmd+Click-new-tab semantics are recommended but still await sign-off plus an on-device smoke test.
+- Clobber protection is durable: plugin id `file-tree-alternative-fork` at version 2.6.99 (always above upstream's latest; bump before merging any upstream release past 2.6.98), and the obsidian dependency is pinned to exactly 1.16.0 with zero code changes needed at that API level.
+- Mobile performance work remains in place: chunked startup folder counts and OZFile conversion, vault-scoped localStorage caches, one tuning gate for list/persist/overscan timers, plus the duplicate-pane fix; the folder tree keeps its scroll position across view switches, and new empty folders sort to the top under last-update sorting.
 - Every code change is built and deployed to all four vault targets (Novel-Writing, ZettelPublish, Journal, TestPlugin) via sendToNovelVault.sh.
 
 ## Log
+
+### 2026-12-25 — Triaged revived upstream 2.6.5–2.6.7; ported 2.6.7; Obsidian 1.16 compat pass
+
+Confirmed upstream is active again after ~2 years dormant and recorded every verdict with its reason in a new root UPSTREAM-STATUS.md (commit ee24756): 2.6.5's Ctrl/Cmd+Click-opens-new-tab change is recommended but NOT adopted (it rewrites learned click semantics and needs Pamela's sign-off plus an on-device smoke test), 2.6.6's LazyLoad perf fix is skipped because the fork's TanStack virtualizer means the placeholder-flood problem doesn't exist here, and 2.6.7's blank-area-above-Android-keyboard fix is ported verbatim (commit bf1f2b0). Ran an Obsidian 1.16 compatibility pass: obsidian pinned to exactly 1.16.0 with zero code changes required — setTooltip still exists non-deprecated in the real 1.16.0 typings (an earlier ariaLabel scan claim was wrong) and menus/body-class/bookmark queries check out, while the activeLeaf deprecation at NestedFolders.tsx:181 is flagged as a follow-up (commit 1441752; README fork notice fixed in 3774e7f). All gates green at every commit (vitest 12/12, tsc clean, production build exit 0) and the plugin is deployed to the Novel-Writing, Journal, ZettelPublish, and TestPlugin vaults via sendToNovelVault.sh; all of this landed on branch merge/upstream-2-6-4, main untouched.
+
+Next: port 2.6.5's click semantics after Pamela signs off, with an on-device smoke test of new-tab / split / multiselect.
+
+https://discord.com/channels/1486966847810043924/1585789641565544519
 
 ### 2026-12-16 — Plugin id renamed to file-tree-alternative-fork, all four vaults migrated
 
