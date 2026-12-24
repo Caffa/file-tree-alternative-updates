@@ -22,12 +22,20 @@ discord_channel: https://discord.com/channels/1486966847810043924/15149193576529
 ## Where it stands
 
 - Active maintenance fork of the file-tree-alternative Obsidian plugin (separate folder and file views), focused on bug fixes and mobile behavior.
-- Upstream is active again (revived Oct 2026, releases 2.6.5–2.6.7, after ~2 years dormant): the live line is branch `merge/upstream-2-6-4` (main is stale and frozen), with every merge verdict and reason recorded in root UPSTREAM-STATUS.md — 2.6.7's mobile keyboard fix is ported, 2.6.6's LazyLoad perf fix is skipped (the fork's TanStack virtualizer makes it moot), and 2.6.5's Ctrl/Cmd+Click-new-tab semantics are recommended but still await sign-off plus an on-device smoke test.
+- Upstream is active again (revived Oct 2026, releases 2.6.5–2.6.7, after ~2 years dormant): the live line is branch `merge/upstream-2-6-4` (main is stale and frozen), with every merge verdict and reason recorded in root UPSTREAM-STATUS.md — 2.6.5's click semantics are adopted with Pamela's sign-off (Ctrl/Cmd+Click new tab, ctrl-modifier split right, Alt/Option multiselect), 2.6.7's mobile keyboard fix is ported, 2.6.6's LazyLoad perf fix is skipped (the fork's TanStack virtualizer makes it moot), and an on-device smoke of the full click matrix is still outstanding.
 - Clobber protection is durable: plugin id `file-tree-alternative-fork` at version 2.6.99 (always above upstream's latest; bump before merging any upstream release past 2.6.98), and the obsidian dependency is pinned to exactly 1.16.0 with zero code changes needed at that API level.
 - Mobile performance work remains in place: chunked startup folder counts and OZFile conversion, vault-scoped localStorage caches, one tuning gate for list/persist/overscan timers, plus the duplicate-pane fix; the folder tree keeps its scroll position across view switches, and new empty folders sort to the top under last-update sorting.
 - Every code change is built and deployed to all four vault targets (Novel-Writing, ZettelPublish, Journal, TestPlugin) via sendToNovelVault.sh.
 
 ## Log
+
+### 2026-12-25 — Adopted upstream 2.6.5 click semantics after Pamela's sign-off
+
+Upstream 2.6.5's click-semantics change is now ADOPTED after Pamela's explicit sign-off; the earlier recommended-not-adopted verdict line stays preserved in UPSTREAM-STATUS.md (commit 8dcf781). Commit fced890 (FEAT) ports `handleFileClick` in src/components/FileView/FileComponent.tsx verbatim from upstream b65197f — the fork's `FileViewHandlers.openFile` modifier math (newLeaf/leafBySplit) was already byte-identical to upstream, so only the click handler changed (+17/−2): Ctrl/Cmd+Click opens a new tab, Ctrl/Cmd(+Shift/Alt)+Click opens a split right, Alt/Option+Click toggles multiselect (enters selection mode), Shift+Click range select is kept, and in selection mode a plain click toggles, mobile-safe with no new Platform branching. Analytic review PASS on all 7 checks (semantic fidelity byte-identical, fork features intact, scope clean); deep review was skipped as there is no divergence surface. Gates green at both commits (vitest 12/12, tsc 0 errors, build exit 0) and the plugin is deployed to the Novel-Writing, Journal, ZettelPublish, and TestPlugin vaults via sendToNovelVault.sh.
+
+Next: on-device smoke of the full click matrix (tracked in UPSTREAM-STATUS.md; the repo has no runtime test harness for the handler).
+
+https://discord.com/channels/1486966847810043924/1585789641565544519
 
 ### 2026-12-25 — Triaged revived upstream 2.6.5–2.6.7; ported 2.6.7; Obsidian 1.16 compat pass
 
