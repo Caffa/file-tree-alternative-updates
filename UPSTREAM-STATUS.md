@@ -9,33 +9,30 @@ This fork tracks [ozntel/file-tree-alternative](https://github.com/ozntel/file-t
 
 | Release | Upstream commit | Topic | Verdict | Reason |
 |---|---|---|---|---|
-| 2.6.5 | `b65197f` | Ctrl/Cmd+Click opens new tab, split with Shift; multiselect moved to Alt/Option | **COVERED (recommended, not adopted)** | Click-semantics change to user muscle memory; deferred, see below |
+| 2.6.5 | `b65197f` | Ctrl/Cmd+Click opens new tab, split with Shift; multiselect moved to Alt/Option | **PORTED** | Adopted 2026-12-25 with Pamela's explicit sign-off (was COVERED, recommended-not-adopted); ported by hand, see below |
 | 2.6.6 | `3f12c0a` | Perf fix: file-list rows render in blocks of 25 per IntersectionObserver instead of one observer per row | **SKIPPED** | Fork uses a TanStack virtualizer (`@tanstack/react-virtual`); no `react-lazy-load`/`LazyLoad` anywhere, only visible rows mount, so the placeholder flood upstream fixes does not exist here |
 | 2.6.7 | `ade616a` | Mobile: fix blank area in file list above the open Android keyboard | **PORTED** | See below |
 
-## 2.6.5 — Click semantics: recommended, not adopted
+## 2.6.5 — Click semantics: ADOPTED (2026-12-25, Pamela sign-off)
 
-Upstream aligned `NavFile` click handling with Obsidian's native file explorer:
+Upstream aligned `NavFile` click handling with Obsidian's native file explorer; the fork now matches:
 
 | Gesture | Upstream 2.6.5 | This fork (current) |
 |---|---|---|
-| Ctrl/Cmd + Click | Opens the file in a new tab (with Shift: split to the right) | Toggles multiselect |
-| Alt/Option + Click | Toggles multiselect | — (no effect) |
+| Ctrl/Cmd + Click | Opens the file in a new tab (with Shift: split to the right) | Same (adopted) |
+| Alt/Option + Click | Toggles multiselect | Same (adopted) |
 | Shift + Click | Range select | Range select (same) |
 | Plain click | Opens file / toggles selection in selection mode | Opens file / toggles selection in selection mode (same) |
 
-Why adopt eventually:
+History: this was previously **RECOMMENDED, NOT ADOPTED** — deferred pending Pamela's sign-off on the muscle-memory change. Signed off 2026-12-25 in the job thread.
 
-- Matches Obsidian's native explorer behavior — Ctrl/Cmd+Click = new tab is deep muscle memory; the current fork semantics (Ctrl/Cmd toggles selection) fight it.
+Why adopted:
+
+- Matches Obsidian's native explorer behavior — Ctrl/Cmd+Click = new tab is deep muscle memory; the old fork semantics (Ctrl/Cmd toggles selection) fight it.
 - Alt/Option for multiselect removes the conflict with new-tab expectations entirely.
 - It is upstream's future direction; staying closer to upstream shrinks future merge cost.
 
-Why NOT adopted in this pass:
-
-- It changes click behavior every existing user has learned; not something to slip into a merge branch.
-- Requires on-device smoke testing (new-tab/split/multiselect on desktop and mobile), which was not available for this pass.
-
-**Adopt only after Pamela explicitly signs off.**
+How it was ported: by hand onto the fork's TanStack-virtualized / Zustand rows — only `handleFileClick` in `FileComponent.tsx` changed branch order; the fork's `FileViewHandlers.openFile` and `newFileUtils.openFile` already computed `newLeaf`/`leafBySplit` from the same modifiers, so no handler changes were needed. Selection-mode taps keep toggling selection, so mobile selection (no Alt key) is unchanged. On-device smoke test of the full matrix (desktop new-tab/split, mobile long-press selection) still recommended.
 
 ## 2.6.6 — Skipped (virtualizer makes it moot)
 
