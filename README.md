@@ -4,7 +4,7 @@
 >
 > This is a fork of [ozntel/file-tree-alternative](https://github.com/ozntel/file-tree-alternative).
 >
-> The upstream repository has not been updated in two years. This fork exists to maintain bug fixes, primarily addressing an issue where multiple panes remain open after the Obsidian mobile app restarts.
+> The upstream repository was dormant for about two years, which is why this fork started, but it was revived in October 2026 and has since shipped releases 2.6.5–2.6.7 (December 2026); this fork tracks upstream on its `merge/upstream-2-6-4` branch (see [UPSTREAM-STATUS.md](UPSTREAM-STATUS.md)). This fork exists to maintain bug fixes, primarily addressing an issue where multiple panes remain open after the Obsidian mobile app restarts.
 
 ![GitHub release (latest SemVer)](https://img.shields.io/github/v/release/ozntel/file-tree-alternative?style=for-the-badge)
 ![GitHub all releases](https://img.shields.io/github/downloads/ozntel/file-tree-alternative/total?style=for-the-badge)
