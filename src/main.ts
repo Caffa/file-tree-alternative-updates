@@ -4,7 +4,7 @@ import { ZoomInIcon, ZoomOutIcon, ZoomOutDoubleIcon, LocationIcon, SpaceIcon } f
 import { FileTreeAlternativePluginSettings, FileTreeAlternativePluginSettingsTab, DEFAULT_SETTINGS } from './settings';
 import { VaultChange, eventTypes } from 'utils/types';
 import { eventBus } from 'utils/eventBus';
-import { getBookmarkTitle, deriveRecentFolders, MOBILE_TUNING, loadScoped, saveScoped, removeScoped, isTreeHidden, invalidateOZFileCache, clearOZFileCache, getFolderNoteCountMap, debounce } from 'utils/Utils';
+import { getBookmarkTitle, deriveRecentFolders, MOBILE_TUNING, loadScoped, saveScoped, removeScoped, isTreeHidden, invalidateOZFileCache, clearOZFileCache, disposeFileListBuild, getFolderNoteCountMap, debounce } from 'utils/Utils';
 import { getFileTreeLeaves } from './utils/leafGuards';
 import { seedFolderMtimesFromFiles, propagateMtimeUp, recomputeFolderChainForDelete, remapFolderMtimesForRename, deleteFolderMtimeSubtree } from 'utils/folderMtimes';
 import { usePluginStore } from './recoil/pluginStore';
@@ -223,6 +223,9 @@ export default class FileTreeAlternativePlugin extends Plugin {
         console.log('Unloading Alternative File Tree Plugin');
         // Cancel any pending debounced dedup so its timer cannot fire after unload.
         this.debouncedDeduplicate.cancel();
+        // Tear down chunked file-list build state so a pending heal can never
+        // start a build against a dead plugin instance (ghost leaf after detach).
+        disposeFileListBuild();
         this.detachFileTreeLeafs();
         this.bookmarksRemoveEventListener();
         this.breadcrumbRemoveEventListener();

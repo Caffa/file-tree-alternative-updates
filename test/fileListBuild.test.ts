@@ -195,4 +195,18 @@ describe('chunked file-list build', () => {
         expect(writes()).toEqual([2000]);
         expect(vi.getTimerCount()).toBe(0);
     });
+
+    it('dispose on plugin unload kills a pending heal for good', async () => {
+        const { Utils, plugin, runAll, writes } = await setup(true, 4500);
+        Utils.setFileListUnderPath({ path: '/', plugin, excludedExtensions: [], excludedFolders: [] });
+        expect(writes()).toEqual([2000]);
+        // Cancel mid-build leaves a heal timer pending
+        Utils.cancelChunkedFileListBuild();
+        // Plugin unload: the heal must never start against the dead plugin
+        Utils.disposeFileListBuild();
+        expect(Utils.isChunkedFileListBuildActive()).toBe(false);
+        await runAll();
+        expect(writes()).toEqual([2000]);
+        expect(vi.getTimerCount()).toBe(0);
+    });
 });

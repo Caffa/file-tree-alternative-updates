@@ -131,6 +131,24 @@ export const cancelChunkedFileListBuild = (successor: FileListCancelSuccessor = 
     }
 };
 
+/** Tear down all chunked file-list build state (timers + heal flag). Called on
+ *  plugin unload so a pending heal can never start a build against a dead
+ *  plugin instance (a surviving "ghost" leaf after detach). */
+export const disposeFileListBuild = (): void => {
+    fileListBuildToken++;
+    if (fileListBuildTimer !== null) {
+        clearTimeout(fileListBuildTimer);
+        fileListBuildTimer = null;
+    }
+    if (fileListHealTimer !== null) {
+        clearTimeout(fileListHealTimer);
+        fileListHealTimer = null;
+    }
+    fileListBuildActive = false;
+    fileListBuildInterrupted = false;
+    fileListBuildPlugin = null;
+};
+
 /**
  * Build the OZFile list under `path` and write it to the store.
  * Desktop — and mobile lists within one chunk — are built synchronously exactly
