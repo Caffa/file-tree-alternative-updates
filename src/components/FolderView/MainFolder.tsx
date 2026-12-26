@@ -11,6 +11,7 @@ import * as Icons from 'utils/icons';
 import { FolderSortType } from 'settings';
 import useForceUpdate from 'hooks/ForceUpdate';
 import { FolderTree } from 'utils/types';
+import * as Util from 'utils/Utils';
 
 interface FolderProps {
     plugin: FileTreeAlternativePlugin;
@@ -42,6 +43,9 @@ export function MainFolder(props: FolderProps) {
 
     const focusOnFolder = (folder: TFolder) => {
         setFocusedFolder(folder);
+        // Same-folder retap: heal a partial list before the activation (a
+        // different-path activation rebuilds itself)
+        Util.reconcileFileList(plugin, folder.path);
         setActiveFolderPath(folder.path);
     };
 
@@ -192,7 +196,11 @@ export function MainFolder(props: FolderProps) {
                             open
                             isRootFolder={focusedFolder.isRoot()}
                             style={treeStyles}
-                            onClick={() => setActiveFolderPath(focusedFolder.path)}
+                            onClick={() => {
+                                // Same-folder retap: heal a partial list before the activation
+                                Util.reconcileFileList(plugin, focusedFolder.path);
+                                setActiveFolderPath(focusedFolder.path);
+                            }}
                             onDoubleClick={() => handleFolderNameDoubleClick(focusedFolder)}
                             folder={focusedFolder}
                             onContextMenu={(e: MouseEvent) => handleRootFolderContextMenu(e, focusedFolder)}>

@@ -195,7 +195,8 @@ export default function MainTreeComponent(props: MainTreeComponentProps) {
     );
     // Cancel pending patch on unmount — the list is rebuilt from scratch on mount anyway
     useEffect(() => () => flushModifiedFiles.cancel(), [flushModifiedFiles]);
-    // Cancel an in-flight chunked list build on unmount
+    // Cancel an in-flight chunked list build on unmount; a killed build is
+    // restarted by the heal once the dedupe loop settles
     useEffect(() => () => FileTreeUtils.cancelChunkedFileListBuild(), []);
 
     // DOM visibility is authoritative for the hidden-tree gate: mobile drawer open/close
@@ -300,8 +301,8 @@ export default function MainTreeComponent(props: MainTreeComponentProps) {
     useEffect(() => {
         if (focusedFolder) {
             // C2: a focusedFolder change invalidates an in-flight chunked list
-            // build — cancel it and rebuild from the current state so the list
-            // never stays partial
+            // build — the explicit rebuild below is the cancel's own-write
+            // successor, so no heal fires
             if (FileTreeUtils.isChunkedFileListBuildActive()) {
                 FileTreeUtils.cancelChunkedFileListBuild();
                 if (usePluginStore.getState().activeFolderPath !== '') setNewFileList();
@@ -744,6 +745,9 @@ export default function MainTreeComponent(props: MainTreeComponentProps) {
     // --> Handle Reveal Folder Button
     function revealFolderInFileTree(folderToReveal: TFolder) {
         if (!folderToReveal) return;
+        // Same-folder retap: heal a partial list before the activation (a
+        // different-path activation rebuilds itself)
+        FileTreeUtils.reconcileFileList(plugin, folderToReveal.path);
         setActiveFolderPath(folderToReveal.path);
         const foldersToOpen = getAllFoldersToOpen(folderToReveal);
         let openFoldersSet = new Set([...openFolders, ...foldersToOpen]);
@@ -764,7 +768,9 @@ export default function MainTreeComponent(props: MainTreeComponentProps) {
 
         // Sanity check - Parent to be folder and set required component states
         if (parentFolder instanceof TFolder) {
-            // Set Active Folder - It will trigger auto file list update
+            // Set Active Folder - It will trigger auto file list update; heal a
+            // partial list first in case this reveal lands on the same folder
+            FileTreeUtils.reconcileFileList(plugin, parentFolder.path);
             setActiveFolderPath(parentFolder.path);
 
             // Set active file to show in the list

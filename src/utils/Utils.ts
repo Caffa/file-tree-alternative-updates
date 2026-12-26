@@ -1,6 +1,7 @@
 import { TFile, TFolder, App, Keymap, Platform, normalizePath } from 'obsidian';
 import FileTreeAlternativePlugin from 'main';
 import { FolderFileCountMap, FolderTree, OZFile, BookmarksPluginItem } from 'utils/types';
+import { getFileTreeLeaves } from 'utils/leafGuards';
 import { VaultChangeModal } from 'modals';
 import { usePluginStore } from '../recoil/pluginStore';
 
@@ -85,20 +86,49 @@ let fileListBuildToken = 0;
 // build runs at a time; revisit if multi-leaf support is ever added.
 let fileListBuildTimer: ReturnType<typeof setTimeout> | null = null;
 let fileListBuildActive = false;
+// A cancel that killed a build mid-flight leaves a PARTIAL list in the store —
+// the token is module-level, so one leaf's unmount can kill the build another
+// leaf is still showing (deduplicateFileTreeLeaves). `interrupted` remembers
+// that until some build writes a complete list again.
+let fileListBuildInterrupted = false;
+let fileListHealTimer: ReturnType<typeof setTimeout> | null = null;
+let fileListBuildPlugin: FileTreeAlternativePlugin | null = null;
+
+/** What the caller does after a cancel:
+ *  - 'restart' (default): nothing — the helper must rebuild the list itself.
+ *  - 'own-write': the caller writes a complete list in the same turn
+ *    (search results, or setFileListUnderPath itself), so there is nothing to heal. */
+export type FileListCancelSuccessor = 'restart' | 'own-write';
 
 /** True while a chunked mobile list build is still appending slices to the store. */
 export const isChunkedFileListBuildActive = (): boolean => fileListBuildActive;
 
 /** Cancel any in-flight chunked list build (bumps the generation token; the
- *  next slice step discards itself and pending timers are cleared). */
-export const cancelChunkedFileListBuild = (): void => {
+ *  next slice step discards itself and pending timers are cleared).
+ *  Default: a build killed mid-flight is restarted once, coalesced, on the next
+ *  macrotask — so it observes the state AFTER a synchronous cancel storm (the
+ *  dedupe loop destroying several leaves). Pass 'own-write' when the caller
+ *  writes a complete list itself. */
+export const cancelChunkedFileListBuild = (successor: FileListCancelSuccessor = 'restart'): void => {
+    const wasActive = fileListBuildActive;
     fileListBuildToken++;
     if (fileListBuildTimer !== null) {
         clearTimeout(fileListBuildTimer);
         fileListBuildTimer = null;
-
     }
     fileListBuildActive = false;
+    if (successor === 'own-write') {
+        fileListBuildInterrupted = false;
+        if (fileListHealTimer !== null) {
+            clearTimeout(fileListHealTimer);
+            fileListHealTimer = null;
+        }
+        return;
+    }
+    if (wasActive) fileListBuildInterrupted = true;
+    if (fileListBuildInterrupted && fileListHealTimer === null) {
+        fileListHealTimer = setTimeout(healInterruptedFileList, 0);
+    }
 };
 
 /**
@@ -117,8 +147,9 @@ export const setFileListUnderPath = (params: {
     excludedExtensions: string[];
     excludedFolders: string[];
 }): void => {
-    // Any new build supersedes an in-flight one
-    cancelChunkedFileListBuild();
+    // Any new build supersedes an in-flight one; this call IS the successor
+    // (a complete list is written right below in every branch)
+    cancelChunkedFileListBuild('own-write');
     const { path, plugin, excludedExtensions, excludedFolders } = params;
     const setOzFileList = usePluginStore.getState().setOzFileList;
     if (!MOBILE_TUNING.isMobile) {
@@ -135,6 +166,7 @@ export const setFileListUnderPath = (params: {
     }
     const token = fileListBuildToken;
     fileListBuildActive = true;
+    fileListBuildPlugin = plugin;
     const accumulated: OZFile[] = [];
     let index = 0;
     const step = () => {
@@ -157,6 +189,32 @@ export const setFileListUnderPath = (params: {
         }
     };
     step();
+};
+
+const healInterruptedFileList = (): void => {
+    fileListHealTimer = null;
+    reconcileFileList(fileListBuildPlugin);
+};
+
+/** Restart an interrupted chunked list build from the CURRENT store state.
+ *  Flag-gated: no-op unless a cancel left a partial list behind and no build has
+ *  written since. Skips (keeping the flag) when nothing can show the list yet —
+ *  folder view, or no mounted file-tree leaf (the next mount rebuilds via the
+ *  activeFolderPath effect). `path`: when the caller is about to activate a
+ *  DIFFERENT folder, that activation rebuilds — skip here. Deliberately not
+ *  gated on treeVisible: correctness must not depend on the visibility hint. */
+export const reconcileFileList = (plugin: FileTreeAlternativePlugin | null, path?: string): void => {
+    if (!fileListBuildInterrupted || fileListBuildActive || !plugin) return;
+    const state = usePluginStore.getState();
+    if (state.view !== 'file') return;
+    if (path !== undefined && path !== state.activeFolderPath) return;
+    if (getFileTreeLeaves(plugin.app, plugin.VIEW_TYPE).length === 0) return;
+    setFileListUnderPath({
+        path: state.activeFolderPath,
+        plugin,
+        excludedExtensions: state.excludedExtensions,
+        excludedFolders: state.excludedFolders,
+    });
 };
 
 // Module-level LRU cache for TFile -> OZFile conversions

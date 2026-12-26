@@ -29,10 +29,16 @@ export function NestedFolders(props: NestedFoldersProps) {
     const folderFileCountMap = usePluginStore((s) => s.folderFileCountMap);
     const setView = usePluginStore((s) => s.setView);
 
-    const handleFolderNameClick = (folderPath: string) => setActiveFolderPath(folderPath);
+    const handleFolderNameClick = (folderPath: string) => {
+        // Same-folder retap: if an earlier cancel left a partial list, heal it
+        // before the activation (a different-path activation rebuilds itself)
+        Util.reconcileFileList(plugin, folderPath);
+        setActiveFolderPath(folderPath);
+    };
 
     const focusOnFolder = (folder: TFolder) => {
         setFocusedFolder(folder);
+        Util.reconcileFileList(plugin, folder.path);
         setActiveFolderPath(folder.path);
     };
 

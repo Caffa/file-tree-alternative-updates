@@ -336,8 +336,10 @@ export function FileComponent(props: FilesProps) {
     const toggleSearchBox = () => {
         setSearchPhrase('');
         setSearchBoxVisible(!searchBoxVisible);
-        // C2: this list write must not be clobbered by an in-flight chunked build
-        Util.cancelChunkedFileListBuild();
+        // C2: this list write must not be clobbered by an in-flight chunked build;
+        // the full list is written synchronously right after, so the cancel has an
+        // own-write successor and no heal is needed
+        Util.cancelChunkedFileListBuild('own-write');
         setOzFileList(
             Util.getFilesUnderPath({
                 path: activeFolderPath,

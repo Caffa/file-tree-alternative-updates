@@ -220,8 +220,10 @@ export const handleSearch = (params: {
     const inputValue = e.target.value;
     setSearchPhrase(inputValue);
     // C2: search replaces the whole list — an in-flight chunked build must not
-    // append its (pre-search) slices over the search results
-    Util.cancelChunkedFileListBuild();
+    // append its (pre-search) slices over the search results. Search writes a
+    // complete list in every branch, so the cancel has an own-write successor
+    // and the heal must not overwrite the results.
+    Util.cancelChunkedFileListBuild('own-write');
     let searchPhrase = inputValue;
     let searchFolder = activeFolderPath;
 
