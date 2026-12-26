@@ -15,7 +15,7 @@ Regenerate an icon with: ./scripts/generate-blueprint-icons.sh --slug <slug> --f
 title: File Tree Alternative Updates
 one_liner: Obsidian plugin (maintained fork of ozntel/file-tree-alternative) that splits the file explorer into separate folder and file views; this fork keeps bug fixes and mobile improvements coming.
 status: active
-updated: 2026-12-25
+updated: 2026-12-26
 discord_channel: https://discord.com/channels/1486966847810043924/1514919357652926527
 ---
 
@@ -28,6 +28,14 @@ discord_channel: https://discord.com/channels/1486966847810043924/15149193576529
 - Every code change is built and deployed to all four vault targets (Novel-Writing, ZettelPublish, Journal, TestPlugin) via sendToNovelVault.sh.
 
 ## Log
+
+### 2026-12-26 — Fixed mobile blank-pane / missing-chapters bug
+
+Diagnosed and fixed the mobile blank-pane / missing-chapters bug. Two root causes, both landed on branch merge/upstream-2-6-4: the treeVisible scrollMargin re-sync from 703cfe7 was dropped in the 2.6.4 merge and is restored (commit 26890ba), and every chunked file-list cancel is now self-healing — a cancel that kills a build mid-flight restarts it once, coalesced onto a single heal timer so cancel storms never multiply rebuilds (commit 3564bc1), plus a new disposeFileListBuild teardown wired into plugin onunload so a pending heal can never start a build against a dead plugin instance after a ghost-leaf detach (review finding L1, commit e5c9fcf). Tests grew 26 → 27 (vitest 27/27, tsc clean, production build exit 0) and the plugin is deployed to all four vault targets via sendToNovelVault.sh. Deep review verdict: SHIP, backed by 900-run fuzz validation of the cancel/heal state machine.
+
+Next: on-device verification of the drawer-swipe scenarios.
+
+https://discord.com/channels/1486966847810043924/1586387322377732106
 
 ### 2026-12-25 — Adopted upstream 2.6.5 click semantics after Pamela's sign-off
 
