@@ -50,3 +50,7 @@ Upstream 2.6.0 → 2.6.4 was merged previously on this branch; see `research/ups
 
 - `703cfe7` — virtual-scroll-margin re-sync on tree visibility change, debounced header remeasure, measure-before-reveal. Content **partially missing** on this branch: the pluginStore `treeVisible`/`setTreeVisible` slice arrived via the 2.6.4 merge, but the FileComponent-side changes (re-measure on `treeVisible` flip, debounced + cancelable ResizeObserver with isTreeHidden guard, `Math.round` on scroll margin, `measure()` before `scrollToIndex` in the reveal callback) are absent. Candidate follow-up for mobile keyboard / scroll-drift hardening.
 - `b94f80a` — settings-tab control-key cast. Content **already present** here via independent commit `b949c67` (`src/settings.ts` line 183, identical cast). The commit itself is not an ancestor of this branch — harmless.
+
+## 2026-12-28 — 2.6.7 sync merge (graph alignment)
+
+2.6.7 sync merge: 7 conflicts all FORK-resolved, 2.6.6 residue removed, pure graph alignment. `upstream/main` (`b19c69a`) merged into `merge/upstream-2-6-4` as `3ddda4d`; the merged tree is byte-identical to the pre-merge tip — everything in 2.6.5–2.6.7 was already hand-ported (byte-verified) or rejected per the verdicts above, so the merge is pure history alignment with zero content change. The auto-merged orphan `NavFileBlock` (2.6.6 block-render residue) was deleted during conflict resolution; zero-result sweep confirmed. Long-form run notes: `research/upstream-merge/merge-notes-2.6.7-sync.md` (untracked working notes).
