@@ -15,19 +15,27 @@ Regenerate an icon with: ./scripts/generate-blueprint-icons.sh --slug <slug> --f
 title: File Tree Alternative Updates
 one_liner: Obsidian plugin (maintained fork of ozntel/file-tree-alternative) that splits the file explorer into separate folder and file views; this fork keeps bug fixes and mobile improvements coming.
 status: active
-updated: 2026-12-26
+updated: 2026-12-28
 discord_channel: https://discord.com/channels/1486966847810043924/1514919357652926527
 ---
 
 ## Where it stands
 
 - Active maintenance fork of the file-tree-alternative Obsidian plugin (separate folder and file views), focused on bug fixes and mobile behavior.
-- Upstream is active again (revived Oct 2026, releases 2.6.5–2.6.7, after ~2 years dormant): the live line is branch `merge/upstream-2-6-4` (main is stale and frozen), with every merge verdict and reason recorded in root UPSTREAM-STATUS.md — 2.6.5's click semantics are adopted with Pamela's sign-off (Ctrl/Cmd+Click new tab, ctrl-modifier split right, Alt/Option multiselect), 2.6.7's mobile keyboard fix is ported, 2.6.6's LazyLoad perf fix is skipped (the fork's TanStack virtualizer makes it moot), and an on-device smoke of the full click matrix is still outstanding.
+- Upstream sync is now complete through 2.6.7 on the live line branch `merge/upstream-2-6-4` (main is stale and frozen at 2.6.1): upstream/main (b19c69a, v2.6.7 tip of ozntel/file-tree-alternative, revived Oct 2026 after ~2 years dormant) is merged as merge commit 3ddda4d — a pure git-graph alignment with the tree verified byte-identical to the pre-merge tip, since every upstream change was already hand-ported (2.6.5 click semantics adopted with Pamela's sign-off, 2.6.7 mobile keyboard fix) or deliberately skipped (2.6.6, moot under the fork's TanStack virtualizer); verdicts and reasons live in root UPSTREAM-STATUS.md, fast-forwarding main waits on Pamela's explicit word, and local rollback branch `premerge-2026-12-28-snapshot` at ff71d09 stays unpushed until she confirms the merge is good.
 - Clobber protection is durable: plugin id `file-tree-alternative-fork` at version 2.6.99 (always above upstream's latest; bump before merging any upstream release past 2.6.98), and the obsidian dependency is pinned to exactly 1.16.0 with zero code changes needed at that API level.
-- Mobile performance work remains in place: chunked startup folder counts and OZFile conversion, vault-scoped localStorage caches, one tuning gate for list/persist/overscan timers, plus the duplicate-pane fix; the folder tree keeps its scroll position across view switches, and new empty folders sort to the top under last-update sorting.
+- Mobile performance work remains in place: chunked startup folder counts and OZFile conversion, vault-scoped localStorage caches, one tuning gate for list/persist/overscan timers, plus the duplicate-pane fix; the folder tree keeps its scroll position across view switches, and new empty folders sort to the top under last-update sorting. On-device smokes still owed on Pamela's phone: the full click matrix, mobile long-press, mobile keyboard blank-list, recent-file star/tint/sort/scroll spot checks, and the long-pending "Recently Modified" sort-menu check.
 - Every code change is built and deployed to all four vault targets (Novel-Writing, ZettelPublish, Journal, TestPlugin) via sendToNovelVault.sh.
 
 ## Log
+
+### 2026-12-28 — Sync-merged upstream 2.6.5–2.6.7 (git-graph alignment)
+
+Upstream/main (b19c69a, the v2.6.7 tip of ozntel/file-tree-alternative) is merged into the live branch merge/upstream-2-6-4 as merge commit 3ddda4d, with the resolved tree verified byte-identical to the pre-merge tip ff71d09 — a pure git-graph alignment with zero content change, since every upstream 2.6.5–2.6.7 change was already hand-ported (2.6.5 click semantics, 2.6.7 mobile keyboard fix) or deliberately skipped (2.6.6, moot under the TanStack virtualizer). All 7 conflict files were resolved FORK-side, the auto-merged orphan NavFileBlock residue was deleted, fork identity stayed intact (file-tree-alternative-fork, 2.6.99, obsidian 1.16.0 pin), docs commit f188a71 records the merge in UPSTREAM-STATUS.md, and all gates are green (tsc clean, vitest 27/27, production build exit 0, 12/12 feature greps) with the build deployed to all four vaults via sendToNovelVault.sh; both commits are pushed. Rollback point is the local branch premerge-2026-12-28-snapshot at ff71d09, unpushed by design until Pamela confirms the merge is good; main stays frozen at 2.6.1 until her word on the fast-forward. The plan and run notes are the working docs research/upstream-merge/merge-plan-2.6.7-sync.md and merge-notes-2.6.7-sync.md (intentionally untracked).
+
+Next: Pamela's on-device smokes (full click matrix, mobile long-press, mobile keyboard blank-list, recent-file star/tint/sort/scroll spot checks, "Recently Modified" sort menu); on her word, drop the snapshot branch and fast-forward main.
+
+https://discord.com/channels/1486966847810043924/1586974246968492054
 
 ### 2026-12-26 — Fixed mobile blank-pane / missing-chapters bug
 
