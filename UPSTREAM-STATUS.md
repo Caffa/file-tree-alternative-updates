@@ -4,8 +4,8 @@ This fork tracks [ozntel/file-tree-alternative](https://github.com/ozntel/file-t
 
 **Upstream ACTIVE (verified 2026-12-24).** Upstream shipped 2.6.5 (2026-12-13), 2.6.6 and 2.6.7 (2026-12-23/24) after a long pause; earlier it had been dormant for roughly two years.
 
-- **Live line:** branch `merge/upstream-2-6-4` (package `file-tree-alternative-fork`, version 2.6.99). All upstream tracking merges land here.
-- **`main` is stale** at 2.6.1 and is not the tracking branch.
+- **Live line:** branch `merge/upstream-2-6-4` (package `file-tree-alternative-fork`, version 2.6.99). All upstream tracking merges land here; `main` is flipped forward after them.
+- **`main` now points at the same history as `merge/upstream-2-6-4`** (as of 2026-12-28).
 
 | Release | Upstream commit | Topic | Verdict | Reason |
 |---|---|---|---|---|
@@ -50,6 +50,8 @@ Upstream 2.6.0 → 2.6.4 was merged previously on this branch; see `research/ups
 
 - `703cfe7` — virtual-scroll-margin re-sync on tree visibility change, debounced header remeasure, measure-before-reveal. Content **partially missing** on this branch: the pluginStore `treeVisible`/`setTreeVisible` slice arrived via the 2.6.4 merge, but the FileComponent-side changes (re-measure on `treeVisible` flip, debounced + cancelable ResizeObserver with isTreeHidden guard, `Math.round` on scroll margin, `measure()` before `scrollToIndex` in the reveal callback) are absent. Candidate follow-up for mobile keyboard / scroll-drift hardening.
 - `b94f80a` — settings-tab control-key cast. Content **already present** here via independent commit `b949c67` (`src/settings.ts` line 183, identical cast). The commit itself is not an ancestor of this branch — harmless.
+
+Closing note (2026-12-28): both commits are now in the shared ancestry (`main` flipped onto the tracking-branch history); kept above for reference.
 
 ## 2026-12-28 — 2.6.7 sync merge (graph alignment)
 
