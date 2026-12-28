@@ -46,12 +46,12 @@ Upstream's fix targets its `react-lazy-load` rendering, which mounts placeholder
 
 Upstream 2.6.0 → 2.6.4 was merged previously on this branch; see `research/upstream-merge/merge-notes.md` (untracked working notes, not part of the repo).
 
-## Present on `main` only (informational, not ported)
+## Historical — commits once present on `main` only (superseded 2026-12-28)
 
-- `703cfe7` — virtual-scroll-margin re-sync on tree visibility change, debounced header remeasure, measure-before-reveal. Content **partially missing** on this branch: the pluginStore `treeVisible`/`setTreeVisible` slice arrived via the 2.6.4 merge, but the FileComponent-side changes (re-measure on `treeVisible` flip, debounced + cancelable ResizeObserver with isTreeHidden guard, `Math.round` on scroll margin, `measure()` before `scrollToIndex` in the reveal callback) are absent. Candidate follow-up for mobile keyboard / scroll-drift hardening.
-- `b94f80a` — settings-tab control-key cast. Content **already present** here via independent commit `b949c67` (`src/settings.ts` line 183, identical cast). The commit itself is not an ancestor of this branch — harmless.
+- `703cfe7` — virtual-scroll-margin re-sync on tree visibility change, debounced header remeasure, measure-before-reveal. Content fully landed on the branch since 2026-12-28: the pluginStore `treeVisible`/`setTreeVisible` slice arrived via the 2.6.4 merge, and the FileComponent-side changes (re-measure on `treeVisible` flip, debounced + cancelable ResizeObserver with isTreeHidden guard, `Math.round` on scroll margin, `measure()` before `scrollToIndex` in the reveal callback) were restored by `26890ba` + `3564bc1` (grep-verified). The earlier "partially missing / candidate follow-up" state no longer exists.
+- `b94f80a` — settings-tab control-key cast. Content **already present** here via independent commit `b949c67` (`src/settings.ts` line 183, identical cast). At write time the commit itself was not an ancestor of this branch; it entered shared ancestry on 2026-12-28 (see closing note).
 
-Closing note (2026-12-28): both commits are now in the shared ancestry (`main` flipped onto the tracking-branch history); kept above for reference.
+Closing note (2026-12-28): both commits are now in the shared ancestry (`main` flipped onto the tracking-branch history) and their content is fully present on the branch; the original bullet wording predates the 2.6.4-merge follow-ups and is preserved in git history.
 
 ## 2026-12-28 — 2.6.7 sync merge (graph alignment)
 
